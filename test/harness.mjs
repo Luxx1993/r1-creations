@@ -39,6 +39,8 @@ if (process.env.FAKE_VIDEO) args.push('--use-file-for-fake-video-capture=' + pro
 const browser = await chromium.launch({ args });
 const ctx = await browser.newContext({ viewport: { width: 240, height: 282 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
+// BarcodeDetector stürzt auf dem R1 ab (Test 0.2.0): ein Spion zählt, ob die Seite ihn je aufruft.
+await page.addInitScript(() => { window.__bd = 0; window.BarcodeDetector = class { constructor() { window.__bd++; } static getSupportedFormats() { window.__bd++; return Promise.resolve(['qr_code']); } detect() { window.__bd++; return Promise.resolve([]); } }; });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(URL_);
@@ -109,10 +111,12 @@ check(/Kamera mit Bildok/.test(await camRows()), 'step 3: preview', (await camRo
 if (process.env.FAKE_VIDEO) {
   await page.click('.cam[data-step="4"]');
   await page.waitForFunction(() => /Gelesen/.test(document.getElementById('qrRows').textContent), null, { timeout: 20000 }).catch(() => {});
-  check(/Gelesen \(jsQR\)/.test(await camRows()) && (await crumb()).info === 'gelesen', 'step 4: QR read with jsQR', (await camRows()).slice(-80));
+  check(/Gelesen \(jsQR, Kamera wie in 3\)/.test(await camRows()) && (await crumb()).info === 'gelesen', 'step 4: QR read with jsQR', (await camRows()).slice(-80));
+  await page.click('.cam[data-step="5"]');
+  await page.waitForFunction(() => /andere Kamera\)/.test(document.getElementById('qrRows').textContent), null, { timeout: 20000 }).catch(() => {});
+  check(/Gelesen \(jsQR, andere Kamera\)/.test(await camRows()), 'step 5: QR read with the other camera', (await camRows()).slice(-80));
 }
-await page.click('.cam[data-step="5"]'); await sleep(500);
-check(/BarcodeDetector/.test(await camRows()), 'step 5: BarcodeDetector reported', (await camRows()).slice(-40));
+check(await page.evaluate(() => window.__bd === 0), 'BarcodeDetector is never called');
 // a crash in the middle of a step is shown after reopening
 await page.evaluate(() => localStorage.setItem('diktat_r1_test_cam', JSON.stringify({ step: 4, state: 'läuft', info: 'erstes Bild 320×240', at: Date.now() })));
 await page.reload(); await sleep(3500);

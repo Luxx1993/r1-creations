@@ -9,7 +9,7 @@
   Prüft auf dem echten R1, was die eigentliche Creation „diktat r1“ braucht:
     1. Läuft eine lange Aufnahme weiter, wenn der Bildschirm ausgeht? (Stücke alle 10 s in IndexedDB)
     2. Welches Audioformat liefert MediaRecorder?
-    3. Liest die Kamera einen QR-Code (BarcodeDetector, sonst jsQR)?
+    3. Liest die Kamera einen QR-Code (jsQR; BarcodeDetector stürzt auf dem R1 ab)?
     4. Sind die APIs erreichbar (CORS), gibt es creationStorage, IndexedDB, Wake Lock?
   Design: Unisono/diktat (Tokens aus unisono-desktop/css/tokens.css, dunkel), Welle aus js/orbs.js.
   Aus src/index.src.html erzeugt tools/bundle.py die ausgelieferte Datei (Schriften eingebettet).
@@ -64,6 +64,8 @@ canvas#levels { width: 196px; height: 40px; display: block; margin: 6px 0; }
 #scan.vis { display: flex; }
 .cam { margin-top: 6px; }
 #scan video { width: 220px; height: 165px; object-fit: cover; border-radius: var(--radius-md); background: #111; }
+/* Die Kamera des R1 liefert das Bild um 180° gedreht (Gerätetest 0.2.0). jsQR liest in jeder Drehung; nur die Vorschau wird gedreht. */
+#scan.r1 video { transform: rotate(180deg); }
 #scanMsg { color: var(--text-secondary); font-size: 12px; margin-top: 8px; text-align: center; padding: 0 12px; }
 #ver { color: var(--text-tertiary); font-size: 10px; text-align: right; margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -93,14 +95,14 @@ canvas#levels { width: 196px; height: 40px; display: block; margin: 6px 0; }
   <div class="card">
     <div class="label">Kamera und QR</div>
     <div class="hint">Die Schritte der Reihe nach antippen. Stürzt die Creation ab: neu öffnen, oben steht dann, bei welchem Schritt.
-      Für 4 und 5 einen QR-Code vor die Kamera halten (z. B. den Install-Code einer Creation).</div>
+      Für 4 und 5 einen QR-Code vor die Kamera halten, z. B. den aus Unisono › Einstellungen › Rabbit R1 (Keys werden hier nicht angezeigt). Das Kamerabild des R1 steht auf dem Kopf; die Vorschau ist hier um 180° gedreht.</div>
     <div id="crashRow"></div>
     <div id="qrRows"></div>
     <button class="secondary cam" data-step="1">1 · Kameras auflisten</button>
     <button class="secondary cam" data-step="2">2 · Kamera an, ohne Bild (3 s)</button>
     <button class="secondary cam" data-step="3">3 · Kamera mit Bild (5 s)</button>
-    <button class="secondary cam" data-step="4">4 · QR lesen mit jsQR</button>
-    <button class="secondary cam" data-step="5">5 · QR lesen mit BarcodeDetector</button>
+    <button class="secondary cam" data-step="4">4 · QR lesen, Kamera wie in 3</button>
+    <button class="secondary cam" data-step="5">5 · QR lesen, andere Kamera</button>
   </div>
 
   <!-- 3. Netz -->
@@ -134,7 +136,7 @@ canvas#levels { width: 196px; height: 40px; display: block; margin: 6px 0; }
 
 <script>
 'use strict';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 const IS_R1 = typeof PluginMessageHandler !== 'undefined';
 const CHUNK_MS = 10000;          // MediaRecorder liefert alle 10 s ein Stück
 const BEAT_MS = 2000;            // Herzschlag: läuft JavaScript noch?
@@ -485,7 +487,7 @@ async function camStep(n) {
     if (n === 1) await stepList();
     if (n === 2) await stepNoPreview();
     if (n === 3) await stepPreview();
-    if (n === 4 || n === 5) { await stepScan(n === 5); return; }   // crumb wird beim Lesen/Schließen gesetzt
+    if (n === 4 || n === 5) { await stepScan(n === 5 ? 'environment' : 'user'); return; }   // crumb wird beim Lesen/Schließen gesetzt
     crumb(n, 'fertig');
   } catch (e) { crumb(n, 'Fehler', e.name + ': ' + e.message); camLog('Schritt ' + n, (e.name || 'Fehler') + ' ' + (e.message || ''), false); closeScan(); }
 }
@@ -503,10 +505,12 @@ async function stepNoPreview() {
   st.getTracks().forEach((t) => t.stop());
   camLog('Kamera ohne Bild', 'ok, ' + camInfo(st), true);
 }
-async function openPreview() {
-  $('scan').classList.add('vis'); $('scanMsg').textContent = 'Kamera startet …';
-  // klein anfragen: 320×240 reicht für einen QR-Code und schont Speicher und CPU
-  Q.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } } });
+async function openPreview(facing) {
+  $('scan').classList.add('vis'); $('scan').classList.toggle('r1', IS_R1); $('scanMsg').textContent = 'Kamera startet …';
+  // Schritt 3: ohne Vorgabe kamen 240×320 (facingMode „user“); das Bild steht auf dem Kopf. Zum Lesen 640×480 anfragen, gewählte Seite.
+  const video = facing ? { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } }
+    : { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } };
+  Q.stream = await navigator.mediaDevices.getUserMedia({ video });
   crumb(Q.step, 'läuft', 'Vorschau ' + camInfo(Q.stream));
   const v = $('video'); v.srcObject = Q.stream; await v.play().catch(() => {});
   return v;
@@ -518,36 +522,32 @@ async function stepPreview() {
   const info = camInfo(Q.stream) + ', Bild ' + v.videoWidth + '×' + v.videoHeight;
   closeScan(); camLog('Kamera mit Bild', 'ok, ' + info, v.videoWidth > 0);
 }
-// Ein Einzelbild alle 500 ms in ein kleines Canvas; erkannt wird auf dem Canvas, nicht auf dem Video.
-async function stepScan(useDetector) {
-  let det = null;
-  if (useDetector) {
-    if (!('BarcodeDetector' in window)) return camLog('BarcodeDetector', 'fehlt', false), crumb(5, 'fertig', 'fehlt');
-    crumb(5, 'läuft', 'getSupportedFormats');
-    const f = await BarcodeDetector.getSupportedFormats();
-    camLog('Formate', f.join(', ').slice(0, 40) || 'keine', f.includes('qr_code'));
-    if (!f.includes('qr_code')) return crumb(5, 'fertig', 'kein qr_code');
-    det = new BarcodeDetector({ formats: ['qr_code'] });
-  } else if (!window.jsQR) { crumb(4, 'läuft', 'jsQR laden'); await loadScript('jsqr-1.4.0.js'); if (!window.jsQR) throw new Error('jsQR nicht geladen'); }
-  Q.via = useDetector ? 'BarcodeDetector' : 'jsQR';
-  const v = await openPreview();
+// Ein Einzelbild alle 500 ms in ein Canvas (höchstens 480 px), jsQR darauf. BarcodeDetector nicht: schon
+// BarcodeDetector.getSupportedFormats() ließ die Creation auf dem R1 abstürzen (Test 0.2.0, Schritt 5).
+async function stepScan(facing) {
+  if (!window.jsQR) { crumb(Q.step, 'läuft', 'jsQR laden'); await loadScript('jsqr-1.4.0.js'); if (!window.jsQR) throw new Error('jsQR nicht geladen'); }
+  Q.via = 'jsQR, ' + (facing === 'user' ? 'Kamera wie in 3' : 'andere Kamera');
+  const v = await openPreview(facing);
+  const got = camInfo(Q.stream);
   const cv = document.createElement('canvas'); const g = cv.getContext('2d', { willReadFrequently: true });
-  Q.t0 = Date.now(); let frames = 0;
-  const tick = async () => {
+  Q.t0 = Date.now(); let frames = 0, ms = 0;
+  const tick = () => {
     if (!Q.stream) return;
-    if (Date.now() - Q.t0 > 30000) { closeScan(); crumb(Q.step, 'fertig', 'kein Code in 30 s'); return camLog(Q.via, 'kein Code in 30 s (' + frames + ' Bilder)', false); }
+    if (Date.now() - Q.t0 > 45000) { closeScan(); crumb(Q.step, 'fertig', 'kein Code in 45 s'); return camLog(Q.via, 'kein Code in 45 s · ' + got + ' · ' + frames + ' Bilder, ' + Math.round(ms / Math.max(1, frames)) + ' ms je Bild', false); }
     let text = null;
     if (v.videoWidth) {
-      const w = Math.min(320, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
+      const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
+      const w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
       cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h); frames++;
       if (frames === 1) crumb(Q.step, 'läuft', 'erstes Bild ' + w + '×' + h);
-      if (det) { const r = await det.detect(cv); if (r.length) text = r[0].rawValue; }
-      else { const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (r) text = r.data; }
+      const t = performance.now();
+      const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (r) text = r.data;
+      ms += performance.now() - t;
       if (frames === 1) crumb(Q.step, 'läuft', 'erste Erkennung durch');
+      $('scanMsg').textContent = 'Suche QR-Code … ' + got + ' · ' + frames + ' Bilder';
     }
-    $('scanMsg').textContent = 'Suche QR-Code … (' + Q.via + ', ' + frames + ' Bilder)';
-    if (text) { const secs = ((Date.now() - Q.t0) / 1000).toFixed(1); closeScan(); crumb(Q.step, 'fertig', 'gelesen'); return qrResult(text, secs); }
-    Q.timer = setTimeout(() => tick().catch((e) => { closeScan(); crumb(Q.step, 'Fehler', e.name + ': ' + e.message); camLog(Q.via, e.name + ' ' + e.message, false); }), 500);
+    if (text) { const secs = ((Date.now() - Q.t0) / 1000).toFixed(1); closeScan(); crumb(Q.step, 'fertig', 'gelesen'); return qrResult(text, secs, got); }
+    Q.timer = setTimeout(() => { try { tick(); } catch (e) { closeScan(); crumb(Q.step, 'Fehler', e.name + ': ' + e.message); camLog(Q.via, e.name + ' ' + e.message, false); } }, 500);
   };
   tick();
 }
@@ -556,9 +556,12 @@ function closeScan() {
   clearTimeout(Q.timer); if (Q.stream) Q.stream.getTracks().forEach((t) => t.stop()); Q.stream = null; $('video').srcObject = null; $('scan').classList.remove('vis');
   if (Q.step && (Q.step === 4 || Q.step === 5)) { try { const c = JSON.parse(localStorage.getItem(CRUMB) || 'null'); if (c && c.state === 'läuft') crumb(Q.step, 'fertig', 'geschlossen'); } catch (e) {} }
 }
-function qrResult(text, secs) {
-  camLog('Gelesen (' + Q.via + ')', secs + ' s, ' + text.length + ' Zeichen', true);
-  camLog('Anfang', text.slice(0, 40));
+function qrResult(text, secs, got) {
+  camLog('Gelesen (' + Q.via + ')', secs + ' s, ' + text.length + ' Zeichen · ' + got, true);
+  // Ein Code aus Unisono enthält Keys: die nicht auf den Bildschirm
+  let p = null; try { p = JSON.parse(text); } catch (e) {}
+  if (p && p.app === 'diktat-r1') camLog('Unisono-Code', Object.keys(p.keys || {}).length + ' Keys, ' + (p.terms ? p.terms.split('\n').length : 0) + ' Fachbegriffe');
+  else camLog('Anfang', text.slice(0, 40));
 }
 
 // ───────────── Netz ─────────────
@@ -590,7 +593,7 @@ async function testDevice() {
   list.push(['MediaRecorder', formats.length ? formats[0] : 'fehlt', formats.length > 0]);
   list.push(['Weitere Formate', formats.slice(1).join(', ') || '–']);
   list.push(['Wake Lock', 'wakeLock' in navigator ? 'vorhanden (nicht benutzt)' : 'fehlt', 'wakeLock' in navigator]);
-  list.push(['BarcodeDetector', 'BarcodeDetector' in window ? 'vorhanden' : 'fehlt (jsQR)', 'BarcodeDetector' in window]);
+  list.push(['BarcodeDetector', 'BarcodeDetector' in window ? 'vorhanden, stürzt ab (nicht benutzt)' : 'fehlt', false]);
   // IndexedDB: Zähler, wie oft die Creation geöffnet wurde (zeigt, ob die Daten bleiben)
   try { const n = ((await DB.get('meta', 'opens')) || 0) + 1; await DB.put('meta', n, 'opens'); list.push(['IndexedDB', 'ja, ' + n + '. Start', true]); }
   catch (e) { list.push(['IndexedDB', 'fehlt: ' + e.name, false]); }

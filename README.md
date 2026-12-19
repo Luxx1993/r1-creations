@@ -5,9 +5,9 @@ Sie beantwortet am echten Gerät die Fragen, von denen der Aufbau abhängt. Desi
 
 ![Install-QR](qr.png)
 
-R1: Creations-Karte → „add via QR code“ → scannen. Adresse: `https://luxx1993.github.io/r1-creations/diktat-r1-test/index-v0.2.0.html`
+R1: Creations-Karte → „add via QR code“ → scannen. Adresse: `https://luxx1993.github.io/r1-creations/diktat-r1-test/index-v0.3.0.html`
 
-Update von 0.1.0: alte Karte auf dem R1 entfernen, dann den neuen QR scannen.
+Update von einer älteren Version: alte Karte auf dem R1 entfernen, dann den neuen QR scannen.
 
 ## Was du testest (ca. 15 Minuten)
 
@@ -17,9 +17,10 @@ Update von 0.1.0: alte Karte auf dem R1 entfernen, dann den neuen QR scannen.
 2. **Ergebnis fotografieren:** Karte „Test Bildschirm aus“ mit dem Scrollrad ganz durchscrollen (Urteil, Pegel-Grafik,
    Zeilen darunter). Die grau hinterlegten Stellen in der Grafik sind die Zeit mit ausgeschaltetem Bildschirm; flache
    Balken dort heißen: das Mikrofon war stumm.
-3. **Kamera und QR (neu in 0.2.0):** In 0.1.0 stürzte die Creation beim Scannen ab. Jetzt gibt es fünf Schritte,
-   der Reihe nach antippen: 1 Kameras auflisten, 2 Kamera an ohne Bild, 3 Kamera mit Bild, 4 QR lesen mit jsQR,
-   5 QR lesen mit BarcodeDetector. Vor jedem Schritt merkt sich die Seite, wo sie ist. Stürzt sie ab: neu öffnen,
+3. **Kamera und QR:** fünf Schritte, der Reihe nach antippen: 1 Kameras auflisten, 2 Kamera an ohne Bild,
+   3 Kamera mit Bild, 4 QR lesen mit der Kamera aus Schritt 3, 5 QR lesen mit der anderen Kamera (beide jsQR,
+   640×480 angefragt). Als Code eignet sich der aus Unisono › Einstellungen › Rabbit R1; die Keys darin zeigt die
+   Seite nicht an. Vor jedem Schritt merkt sich die Seite, wo sie ist. Stürzt sie ab: neu öffnen,
    oben steht „⚠ Absturz bei Kamera-Schritt N“, unten in der Karte die letzte Zwischenstation.
 4. **Netz:** „Prüfen“. Erwartet ist „erreichbar (401 …)“ für ElevenLabs und Anthropic (kein Key mitgeschickt) und
    „erreichbar (200 …)“ für das Unisono-Konto.
@@ -39,7 +40,8 @@ Wird die Creation während der Aufnahme beendet, wertet sie die abgebrochene Auf
 | Tasten | `sideClick`, `longPressStart`, `longPressEnd` kommen an |
 | Speicher | IndexedDB ja, `creationStorage` plain und secure ok, `persist()` nein |
 | Netz | ElevenLabs, Anthropic und Unisono-Konto erreichbar (CORS ok) |
-| QR | Absturz beim Scannen (Kamera plus BarcodeDetector auf dem Video) → Diagnose in 0.2.0 |
+| Kamera | 2 Kameras ohne Namen; ohne Vorgabe 240×320, 15 fps, `facingMode` „user“. Das Bild steht auf dem Kopf (um 180° gedreht) |
+| QR | **`BarcodeDetector.getSupportedFormats()` bringt die Creation zum Absturz** (Test 0.2.0, Schritt 5), noch bevor die Kamera läuft. Nie benutzen. jsQR wird in 0.3.0 geprüft |
 
 ## Was die Seite misst
 
@@ -50,7 +52,7 @@ Wird die Creation während der Aufnahme beendet, wertet sie die abgebrochene Auf
 | JS-Pause (Herzschlag) | Ein Timer alle 2 s. Fehlende Schläge = JavaScript stand still. |
 | Segmente | Stoppte das Mikrofon, startet beim Einschalten ein neues Segment (so macht es später auch diktat r1). |
 | Format | Was `MediaRecorder` liefert, z. B. `audio/webm;codecs=opus` (nimmt ElevenLabs Scribe direkt an). |
-| Kamera und QR | Schrittweise: erst die Kamera allein, dann Vorschau, dann Erkennung auf einem 320 px großen Einzelbild alle 500 ms, mit jsQR (`jsqr-1.4.0.js`, Apache 2.0) oder `BarcodeDetector`. |
+| Kamera und QR | Schrittweise: erst die Kamera allein, dann Vorschau, dann Erkennung auf einem Einzelbild (höchstens 480 px) alle 500 ms mit jsQR (`jsqr-1.4.0.js`, Apache 2.0). Meldet Auflösung und Zeit je Bild. |
 
 Audio bleibt nur auf dem Gerät (IndexedDB, die letzten 10 Aufnahmen). Es wird nichts hochgeladen.
 
