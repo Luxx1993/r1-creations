@@ -100,6 +100,7 @@ die Lücke wird als Merker „Lücke“ markiert.
 python3 tools/bundle.py                       # src/index.src.html → index.html + index-v<version>.html, dasselbe unter en/
 python3 tools/bundle.py --update ../unisono-desktop   # Unisono-Module neu übernehmen (src/unisono, SOURCE)
 node test/harness.mjs                         # Chromium 240×282, nachgebaute Anbieter und Konto
+node test/story.mjs                           # Screens fürs Präsentationsvideo (englisch, 2×) → screenshots/story/
 python3 tools/make_qr.py --title "diktat r1" --description "Diktiergerät, Text ins Unisono-Konto" \
   --url https://luxx1993.github.io/r1-creations/diktat-r1/index-v<version>.html --theme "#1F1C1A"
 python3 tools/make_qr.py --title "diktat r1" --description "Pocket dictation: speak, AI tidies the text" \
