@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=240, initial-scale=1, user-scalable=no">
+<title>diktat r1 test</title>
+<!--
+  diktat r1 · Gerätetest
+  Prüft auf dem echten R1, was die eigentliche Creation „diktat r1“ braucht:
+    1. Läuft eine lange Aufnahme weiter, wenn der Bildschirm ausgeht? (Stücke alle 10 s in IndexedDB)
+    2. Welches Audioformat liefert MediaRecorder?
+    3. Liest die Kamera einen QR-Code (BarcodeDetector, sonst jsQR)?
+    4. Sind die APIs erreichbar (CORS), gibt es creationStorage, IndexedDB, Wake Lock?
+  Design: Unisono/diktat (Tokens aus unisono-desktop/css/tokens.css, dunkel), Welle aus js/orbs.js.
+  Aus src/index.src.html erzeugt tools/bundle.py die ausgelieferte Datei (Schriften eingebettet).
+-->
+<style>
+/*FONTS*/
+:root {
+  /* Unisono-Tokens, dunkel (tokens.css, diktat-design.md §2) */
+  --surface-canvas: #121110; --surface-raised: #1B1A18; --surface-sunken: #2A2825;
+  --text-primary: #F2EEE8; --text-secondary: #A9A29A; --text-tertiary: #857E77;
+  --border-subtle: rgba(242,238,232,.08); --border-strong: rgba(242,238,232,.16);
+  --action-primary: #F2EEE8; --action-on-primary: #121110;
+  --font-display: "Manrope", system-ui, sans-serif; --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --radius-md: 10px; --radius-lg: 16px; --radius-pill: 999px;
+  --ease-out: cubic-bezier(.22,.61,.36,1);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; width: 240px; height: 282px; background: var(--surface-canvas); color: var(--text-primary);
+  font: 400 13px/18px var(--font-display); letter-spacing: .01em; }
+html, body { overflow: hidden; user-select: none; -webkit-user-select: none; }
+/* Eigener Scrollbereich: das Scrollrad bewegt #page, nie die ganze Seite */
+#page { height: 282px; overflow-y: auto; overflow-x: hidden; padding: 0 10px 16px; scrollbar-width: none; }
+#page::-webkit-scrollbar { display: none; }
+#ruler { height: 40px; display: flex; align-items: flex-end; justify-content: space-between; padding-bottom: 6px;
+  border-top: 1px dashed var(--border-strong); color: var(--text-tertiary); font-size: 11px; }
+.mark { font: 400 18px/22px var(--font-display); }           /* Wortmarke klein, Manrope 400 */
+.mono { font-family: var(--font-mono); }
+.card { background: var(--surface-raised); border-radius: var(--radius-lg); padding: 10px 12px; margin-top: 8px;
+  box-shadow: inset 0 0 0 .5px var(--border-subtle); }
+.label { font: 700 10px/14px var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 6px; }
+.row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-top: 1px solid var(--border-subtle); }
+.row:first-of-type { border-top: 0; }
+.row span:first-child { color: var(--text-secondary); }
+.row span:last-child { text-align: right; word-break: break-all; }
+.hint { color: var(--text-secondary); font-size: 12px; line-height: 16px; margin: 4px 0; }
+button { font: 700 12px/16px var(--font-display); letter-spacing: .08em; text-transform: uppercase; border: 0; }
+.primary { width: 100%; min-height: 44px; border-radius: var(--radius-pill); background: var(--action-primary); color: var(--action-on-primary); margin-top: 8px; }
+.secondary { width: 100%; min-height: 44px; border-radius: var(--radius-md); background: transparent; color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-strong); margin-top: 8px; }
+/* Aufnahme: Kreis mit Welle */
+#rec { display: flex; flex-direction: column; align-items: center; padding-top: 4px; }
+#orb { width: 128px; height: 128px; border-radius: 50%; background: transparent; display: flex; align-items: center; justify-content: center; padding: 0; }
+#timer { font: 400 26px/32px var(--font-mono); margin-top: 2px; }
+#recState { color: var(--text-secondary); font-size: 12px; min-height: 16px; text-align: center; }
+#verdict { font: 300 20px/24px var(--font-display); letter-spacing: -.01em; margin: 2px 0 6px; }
+canvas#levels { width: 196px; height: 40px; display: block; margin: 6px 0; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.on { background: var(--text-primary); }
+.off { box-shadow: inset 0 0 0 1.2px var(--text-tertiary); }
+/* QR-Overlay */
+#scan { position: fixed; inset: 0; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 5; }
+#scan.vis { display: flex; }
+#scan video { width: 220px; height: 165px; object-fit: cover; border-radius: var(--radius-md); background: #111; }
+#scanMsg { color: var(--text-secondary); font-size: 12px; margin-top: 8px; text-align: center; padding: 0 12px; }
+#ver { color: var(--text-tertiary); font-size: 10px; text-align: right; margin-top: 8px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="ruler"><span>▲ 0 px · sichtbar?</span><span class="mark">diktat</span></div>
+
+  <!-- 1. Aufnahme -->
+  <div class="card" id="rec">
+    <button id="orb" aria-label="Aufnahme starten oder stoppen"></button>
+    <div id="timer">0:00:00</div>
+    <div id="recState">Seitentaste kurz drücken oder Kreis antippen</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Test Bildschirm aus</div>
+    <div class="hint">Starten, den R1 hinlegen und den Bildschirm ausgehen lassen. Nach ca. 10 min einschalten und stoppen. Lang drücken = Merker.</div>
+    <div id="verdict">–</div>
+    <canvas id="levels" width="392" height="80"></canvas>
+    <div id="recRows"></div>
+    <button class="secondary" id="play">Abspielen</button>
+  </div>
+
+  <!-- 2. Kamera und QR -->
+  <div class="card">
+    <div class="label">Kamera und QR</div>
+    <div class="hint">Einen beliebigen QR-Code vor die Kamera halten, z. B. den Install-Code einer Creation.</div>
+    <div id="qrRows"></div>
+    <button class="secondary" id="qrBtn">QR scannen</button>
+  </div>
+
+  <!-- 3. Netz -->
+  <div class="card">
+    <div class="label">Netz und Anbieter</div>
+    <div id="netRows"></div>
+    <button class="secondary" id="netBtn">Prüfen</button>
+  </div>
+
+  <!-- 4. Gerät -->
+  <div class="card">
+    <div class="label">Gerät</div>
+    <div id="devRows"></div>
+  </div>
+
+  <!-- 5. Tasten -->
+  <div class="card">
+    <div class="label">Tasten</div>
+    <div id="keyRows" class="mono" style="font-size:11px"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">Frühere Tests</div>
+    <div id="histRows"></div>
+  </div>
+  <div id="ver"></div>
+</div>
+
+<div id="scan"><video id="video" playsinline muted></video><div id="scanMsg">Suche QR-Code …</div>
+  <button class="secondary" id="scanClose" style="width:220px">Schließen</button></div>
+
+<script>
+'use strict';
+const APP_VERSION = '0.1.0';
+const IS_R1 = typeof PluginMessageHandler !== 'undefined';
+const CHUNK_MS = 10000;          // MediaRecorder liefert alle 10 s ein Stück
+const BEAT_MS = 2000;            // Herzschlag: läuft JavaScript noch?
+const KEEP_SESSIONS = 10;        // die letzten 10 Aufnahmen bleiben auf dem Gerät
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const fmtDur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 3600) + ':' + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); };
+const fmtMin = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + pad(s % 60) + ' s'; };
+const fmtTime = (t) => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
+const fmtMB = (b) => (b / 1048576).toFixed(1) + ' MB';
+function rows(el, list) {
+  $(el).innerHTML = list.map(([k, v, ok]) => '<div class="row"><span>' + (ok === undefined ? '' : '<i class="dot ' + (ok ? 'on' : 'off') + '"></i>') + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
+}
+// fetch mit Zeitlimit (Chrome 101 kennt AbortSignal.timeout nicht)
+async function fetchT(url, opts, ms) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms || 10000);
+  try { return await fetch(url, Object.assign({}, opts, { signal: ac.signal })); } finally { clearTimeout(t); }
+}
+
+// ───────────── IndexedDB: Sitzungen und Audio-Stücke ─────────────
+const DB = (() => {
+  let p = null;
+  function open() {
+    return p || (p = new Promise((res, rej) => {
+      const r = indexedDB.open('diktat-r1-test', 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        d.createObjectStore('chunks', { keyPath: ['sid', 'idx'] });
+        d.createObjectStore('sessions', { keyPath: 'sid' });
+        d.createObjectStore('meta');
+      };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+  }
+  async function run(store, mode, fn) {
+    const d = await open();
+    return new Promise((res, rej) => {
+      const t = d.transaction(store, mode); const req = fn(t.objectStore(store)); let out;
+      if (req) req.onsuccess = () => { out = req.result; };
+      t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  }
+  const range = (sid) => IDBKeyRange.bound([sid, 0], [sid, Number.MAX_SAFE_INTEGER]);
+  return {
+    put: (s, v, k) => run(s, 'readwrite', (o) => o.put(v, k)),
+    get: (s, k) => run(s, 'readonly', (o) => o.get(k)),
+    all: (s) => run(s, 'readonly', (o) => o.getAll()),
+    chunks: (sid) => run('chunks', 'readonly', (o) => o.getAll(range(sid))),
+    drop: async (sid) => { await run('chunks', 'readwrite', (o) => o.delete(range(sid))); await run('sessions', 'readwrite', (o) => o.delete(sid)); }
+  };
+})();
+
+// ───────────── Welle (aus unisono-desktop/js/orbs.js, createWave, gekürzt) ─────────────
+const Wave = (() => {
+  const TAU = Math.PI * 2;
+  const G = { C: 24, R: 20.6, W_FRONT: 2.8, W_BACK: 1.3, A: 19, K: 3, TILT: 22, PHASE: 180, SAMPLES: 180, LOOP_MS: 6000 };
+  const rad = (d) => d * Math.PI / 180;
+  function project(lon, lat) {
+    const lo = rad(lon), la = rad(lat), t = rad(G.TILT);
+    const x = Math.cos(la) * Math.sin(lo), y = Math.sin(la), z = Math.cos(la) * Math.cos(lo);
+    return { x: G.C + G.R * x, y: G.C - G.R * (y * Math.cos(t) - z * Math.sin(t)), z: y * Math.sin(t) + z * Math.cos(t) };
+  }
+  const latStatic = (lon) => G.A * Math.sin(rad(G.K * lon + G.PHASE));
+  function latD(lon, tt) {   // Animation D: Drehen plus gegenläufige Amplitude
+    const off = 120 * tt, c = 0.5 - 0.5 * Math.cos(TAU * 2 * tt);
+    let w = (Math.cos(rad(lon)) + 1) / 2; w = w * w * (3 - 2 * w);
+    const cc = w * c + (1 - w) * (1 - c);
+    return G.A * (1 - 0.35 * cc) * Math.sin(rad(G.K * (lon + off) + G.PHASE));
+  }
+  function widthForDepth(z) { let t = Math.min(1, Math.max(0, (z + 1) / 2)); t = t * t * (3 - 2 * t); return G.W_BACK + (G.W_FRONT - G.W_BACK) * t; }
+  function create(size, ink) {
+    const canvas = document.createElement('canvas'); const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = canvas.height = Math.round(size * dpr); canvas.style.cssText = 'width:' + size + 'px;height:' + size + 'px';
+    const ctx = canvas.getContext('2d');
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let mode = 'idle', turning = 0, breathing = 0, loopPos = 0, breathPhase = 0, level = 0, target = 0, frame = 0, last = 0;
+    const BODY = size * 0.74;
+    const approach = (v, t, s) => v < t ? Math.min(t, v + s) : v > t ? Math.max(t, v - s) : v;
+    function render(now) {
+      const dt = last ? Math.min((now - last) / 1000, 0.064) : 0; last = now;
+      const tT = !still && mode !== 'idle' ? 1 : 0, bT = !still && mode === 'recording' ? 1 : 0;
+      turning = approach(turning, tT, dt / 0.45); breathing = approach(breathing, bT, dt / 0.45);
+      if (turning > 0) loopPos = (loopPos + dt * 1000 / G.LOOP_MS) % 1;
+      if (breathing > 0) breathPhase = (breathPhase + dt / 2.6) % 1;
+      level += (target - level) * 0.25;
+      const unit = BODY / (2 * G.R) * (1 + breathing * (0.06 + 0.09 * level) * Math.sin(TAU * breathPhase)) * dpr;
+      const cx = canvas.width / 2, cy = canvas.height / 2;
+      ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.lineCap = 'round'; ctx.strokeStyle = ink;
+      let prev = null;
+      for (let i = 0; i <= G.SAMPLES; i++) {
+        const lon = -180 + 360 * i / G.SAMPLES;
+        const lat = turning <= 0 ? latStatic(lon) : latStatic(lon) * (1 - turning) + latD(lon, loopPos) * turning;
+        const p = project(lon, lat);
+        if (prev) {
+          ctx.lineWidth = widthForDepth((prev.z + p.z) / 2) * unit * 0.86;
+          ctx.beginPath(); ctx.moveTo(cx + (prev.x - G.C) * unit, cy + (prev.y - G.C) * unit); ctx.lineTo(cx + (p.x - G.C) * unit, cy + (p.y - G.C) * unit); ctx.stroke();
+        }
+        prev = p;
+      }
+      ctx.lineWidth = G.W_FRONT * unit * 0.86; ctx.beginPath(); ctx.arc(cx, cy, G.R * unit, 0, TAU); ctx.stroke();
+      return !still && (mode !== 'idle' || turning > 0 || breathing > 0 || level > 0.01);
+    }
+    function step(now) { frame = 0; if (render(now)) frame = requestAnimationFrame(step); }
+    function kick() { last = 0; if (!frame) frame = requestAnimationFrame(step); }
+    render(performance.now());
+    return { el: canvas, setPhase(m) { mode = m; if (m === 'idle') target = 0; kick(); }, setLevel(v) { target = Math.max(0, Math.min(1, v)); } };
+  }
+  return { create };
+})();
+const wave = Wave.create(104, '#F2EEE8');
+$('orb').appendChild(wave.el);
+
+// ───────────── Aufnahme ─────────────
+const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/aac'];
+const R = { on: false, stream: null, rec: null, sess: null, idx: 0, seg: 0, beat: null, lastBeat: 0, tick: null, ctx: null, analyser: null, saving: Promise.resolve() };
+
+function logEvent(e) {
+  if (R.sess) { R.sess.events.push({ t: Date.now(), e: e, h: document.hidden }); if (R.sess.events.length > 80) R.sess.events.shift(); saveSession(); }
+}
+function saveSession() { if (R.sess) R.saving = R.saving.then(() => DB.put('sessions', R.sess)).catch(() => {}); }
+
+async function startRecording() {
+  if (R.on) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('recState').textContent = 'Kein Mikrofon-Zugriff (getUserMedia fehlt)'; return; }
+  if (typeof MediaRecorder === 'undefined') { $('recState').textContent = 'MediaRecorder fehlt'; return; }
+  try {
+    R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (e) { $('recState').textContent = 'Mikrofon: ' + (e.name || 'Fehler'); return; }
+  await pruneSessions(KEEP_SESSIONS - 1);
+  const now = Date.now();
+  R.sess = { sid: 's' + now, start: now, stop: 0, mime: '', segs: [], chunks: 0, hiddenChunks: 0, bytes: 0, beatGaps: [], events: [], markers: [], ended: false };
+  R.idx = 0; R.seg = 0; R.on = true; R.lastBeat = now;
+  watchTrack();
+  startSegment('start');
+  // Herzschlag: zeigt, ob JavaScript bei ausgeschaltetem Bildschirm weiterläuft
+  R.beat = setInterval(() => {
+    const t = Date.now();
+    if (t - R.lastBeat > BEAT_MS * 3) { R.sess.beatGaps.push([R.lastBeat, t]); saveSession(); }
+    R.lastBeat = t;
+  }, BEAT_MS);
+  R.tick = setInterval(renderRecording, 500);
+  setupLevel();
+  wave.setPhase('recording');
+  renderRecording();
+}
+
+function watchTrack() {
+  const tr = R.stream.getAudioTracks()[0];
+  if (!tr) return;
+  tr.onmute = () => logEvent('Mikro stumm');
+  tr.onunmute = () => logEvent('Mikro wieder an');
+  tr.onended = () => logEvent('Mikro beendet');
+}
+
+// Ein Segment = ein MediaRecorder. Bricht er ab (z. B. Bildschirm aus), startet beim Einschalten ein neues.
+function startSegment(why) {
+  const mime = MIME_CANDIDATES.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  const rec = new MediaRecorder(R.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
+  const seg = R.seg++;
+  R.rec = rec;
+  R.sess.mime = rec.mimeType || mime;
+  R.sess.segs.push({ n: seg, start: Date.now(), last: Date.now(), why: why });
+  rec.ondataavailable = (ev) => {
+    if (!ev.data || !ev.data.size || !R.sess) return;
+    const t = Date.now(); const s = R.sess.segs[seg]; s.last = t;
+    R.sess.chunks++; R.sess.bytes += ev.data.size; if (document.hidden) R.sess.hiddenChunks++;
+    const c = { sid: R.sess.sid, idx: R.idx++, seg: seg, t: t, hidden: document.hidden, blob: ev.data };
+    R.saving = R.saving.then(() => DB.put('chunks', c)).then(() => DB.put('sessions', R.sess)).catch((e) => logEvent('Speichern: ' + e.name));
+  };
+  rec.onerror = (e) => logEvent('Recorder-Fehler ' + ((e.error && e.error.name) || ''));
+  rec.onpause = () => logEvent('Recorder pausiert');
+  rec.onresume = () => logEvent('Recorder weiter');
+  rec.onstop = () => { if (R.on && R.rec === rec) logEvent('Recorder stoppte von selbst'); };
+  rec.start(CHUNK_MS);
+  if (why !== 'start') logEvent('Neu gestartet (' + why + ')');
+}
+
+// Prüft beim Zurückkehren, ob Mikrofon und Recorder noch laufen; sonst weiter aufnehmen.
+async function resumeIfNeeded() {
+  if (!R.on) return;
+  const tr = R.stream && R.stream.getAudioTracks()[0];
+  if (!tr || tr.readyState === 'ended') {
+    try { R.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); watchTrack(); } catch (e) { logEvent('Mikro neu: ' + e.name); return; }
+    startSegment('Mikro war aus');
+  } else if (R.rec.state === 'inactive') {
+    startSegment('Recorder war aus');
+  }
+}
+
+async function stopRecording() {
+  if (!R.on) return;
+  R.on = false;
+  clearInterval(R.beat); clearInterval(R.tick);
+  const rec = R.rec;
+  await new Promise((res) => { if (rec.state === 'inactive') return res(); rec.addEventListener('stop', () => setTimeout(res, 50), { once: true }); try { rec.stop(); } catch (e) { res(); } });
+  R.stream.getTracks().forEach((t) => t.stop());
+  if (R.ctx) { try { R.ctx.close(); } catch (e) {} R.ctx = null; }
+  R.sess.stop = Date.now(); R.sess.ended = true;
+  saveSession();
+  await R.saving;
+  wave.setPhase('working');
+  $('recState').textContent = 'Werte aus …';
+  await showResult(R.sess);
+  wave.setPhase('idle');
+  $('recState').textContent = 'Fertig. Kurz drücken = neuer Test';
+  renderHistory();
+}
+
+function setupLevel() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    R.ctx = new AC(); const src = R.ctx.createMediaStreamSource(R.stream);
+    R.analyser = R.ctx.createAnalyser(); R.analyser.fftSize = 512; src.connect(R.analyser);
+    const buf = new Float32Array(R.analyser.fftSize);
+    const loop = () => {
+      if (!R.on || !R.analyser) return;
+      R.analyser.getFloatTimeDomainData(buf);
+      let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+      wave.setLevel(Math.min(1, Math.sqrt(s / buf.length) * 6));
+      requestAnimationFrame(loop);
+    };
+    loop();
+  } catch (e) { logEvent('Pegel: ' + e.name); }
+}
+
+function renderRecording() {
+  if (!R.sess) return;
+  $('timer').textContent = fmtDur(Date.now() - R.sess.start);
+  $('recState').textContent = 'Aufnahme · ' + R.sess.chunks + ' Stücke · ' + fmtMB(R.sess.bytes) + (R.sess.markers.length ? ' · ' + R.sess.markers.length + ' Merker' : '');
+}
+
+function addMarker() {
+  if (!R.on) return;
+  R.sess.markers.push(Date.now() - R.sess.start); saveSession(); renderRecording();
+  $('recState').textContent = 'Merker gesetzt bei ' + fmtDur(R.sess.markers[R.sess.markers.length - 1]);
+}
+
+// ───────────── Auswertung ─────────────
+// Abgedeckte Zeit: je Segment vom Start bis zum letzten Stück. Lücke = Wanduhr minus abgedeckt.
+function analyse(s) {
+  const wall = (s.stop || (s.segs.length ? s.segs[s.segs.length - 1].last : s.start)) - s.start;
+  const covered = s.segs.reduce((a, g) => a + Math.max(0, g.last - g.start), 0);
+  const gap = Math.max(0, wall - covered - CHUNK_MS);   // das letzte Stück kommt erst beim Stoppen
+  const beatGap = s.beatGaps.reduce((a, g) => a + g[1] - g[0], 0);
+  const hiddenEvents = s.events.filter((e) => e.e === 'versteckt').length;
+  return { wall, covered, gap, beatGap, hiddenEvents };
+}
+
+async function showResult(s) {
+  const a = analyse(s);
+  let verdict;
+  if (!s.ended) verdict = 'Abgebrochen: Creation wurde beendet';
+  else if (a.gap < 15000 && s.segs.length === 1) verdict = a.hiddenEvents ? 'Lief durch, auch bei Bildschirm aus' : 'Lief durch (Bildschirm war nie aus)';
+  else verdict = 'Lücke ' + fmtMin(a.gap) + (s.segs.length > 1 ? ', ' + (s.segs.length - 1) + '× neu gestartet' : '');
+  // Echte Audiodauer (dekodiert) gegen die Uhr: friert der R1 den Recorder ein, fehlt hier Zeit.
+  const audioMs = await drawLevels(s);
+  if (s.ended && audioMs != null && s.segs.length === 1 && a.wall - audioMs > 15000) verdict = 'Audio fehlt: ' + fmtMin(a.wall - audioMs);
+  $('verdict').textContent = verdict;
+  rows('recRows', [
+    ['Dauer (Uhr)', fmtDur(a.wall)],
+    ['Dauer (Audio)', audioMs != null ? fmtDur(audioMs) + (s.segs.length > 1 ? ' (Seg. 1)' : '') : 'ca. ' + fmtDur(s.bytes * 8 / 32), audioMs == null || s.segs.length > 1 || a.wall - audioMs < 15000],
+    ['Format', s.mime || '–'],
+    ['Größe', fmtMB(s.bytes) + ' · ' + s.chunks + ' Stücke'],
+    ['Stücke bei Bildschirm aus', String(s.hiddenChunks), s.hiddenChunks > 0],
+    ['Bildschirm aus (Ereignisse)', String(a.hiddenEvents)],
+    ['JS-Pause (Herzschlag)', a.beatGap ? fmtMin(a.beatGap) : 'keine', a.beatGap === 0],
+    ['Segmente', String(s.segs.length)],
+    ['Merker', s.markers.map(fmtDur).join(', ') || '–']
+  ].concat(s.events.slice(-12).map((e) => [fmtTime(e.t), e.e])));
+}
+
+// Lautstärke über die Zeit: zeigt, ob bei ausgeschaltetem Bildschirm echter Ton ankam oder nur Stille.
+async function drawLevels(s) {
+  const cv = $('levels'); const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#857E77'; g.font = '20px sans-serif';
+  const chunks = await DB.chunks(s.sid);
+  const seg0 = chunks.filter((c) => c.seg === 0);
+  if (!seg0.length) { g.fillText('kein Audio', 8, 48); return null; }
+  if (s.bytes > 12 * 1048576) { g.fillText('zu lang zum Auswerten', 8, 48); return null; }
+  try {
+    const blob = new Blob(seg0.map((c) => c.blob), { type: s.mime });
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const ctx = new OAC(1, 1, 8000);           // 8 kHz reicht für Pegel und spart Speicher
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const data = buf.getChannelData(0); const bars = 98; const per = Math.max(1, Math.floor(data.length / bars));
+    const lv = [];
+    for (let b = 0; b < bars; b++) { let m = 0; for (let i = b * per; i < Math.min(data.length, (b + 1) * per); i++) m += data[i] * data[i]; lv.push(Math.sqrt(m / per)); }
+    const max = Math.max(0.02, ...lv);
+    // Zeiten mit verstecktem Bildschirm grau hinterlegen
+    const dur = buf.duration * 1000; let hiddenFrom = null;
+    g.fillStyle = 'rgba(242,238,232,.08)';
+    s.events.forEach((e) => {
+      if (e.e === 'versteckt') hiddenFrom = e.t;
+      if (e.e === 'sichtbar' && hiddenFrom) { const x0 = (hiddenFrom - s.start) / dur * cv.width, x1 = (e.t - s.start) / dur * cv.width; g.fillRect(x0, 0, Math.max(2, x1 - x0), cv.height); hiddenFrom = null; }
+    });
+    g.fillStyle = '#F2EEE8';
+    lv.forEach((v, i) => { const h = Math.max(2, v / max * 76); g.fillRect(i * 4, 78 - h, 2.5, h); });
+    return dur;
+  } catch (e) { g.fillText('Auswertung: ' + e.name, 8, 48); return null; }
+}
+
+// Abspielen: Segmente nacheinander (Stücke verschiedener Recorder lassen sich nicht zu einer Datei verbinden)
+let player = null;
+async function playLast() {
+  if (player) { player.pause(); player = null; $('play').textContent = 'Abspielen'; return; }
+  const sessions = (await DB.all('sessions')).sort((x, y) => y.start - x.start);
+  const s = R.on ? null : sessions[0]; if (!s) return;
+  const chunks = await DB.chunks(s.sid); const segs = [...new Set(chunks.map((c) => c.seg))];
+  let i = 0; $('play').textContent = 'Stopp';
+  const next = () => {
+    if (i >= segs.length) { player = null; $('play').textContent = 'Abspielen'; return; }
+    const blob = new Blob(chunks.filter((c) => c.seg === segs[i++]).map((c) => c.blob), { type: s.mime });
+    player = new Audio(URL.createObjectURL(blob)); player.onended = next; player.play().catch(() => { $('play').textContent = 'Abspielen'; player = null; });
+  };
+  next();
+}
+
+async function pruneSessions(keep) {
+  const list = (await DB.all('sessions')).sort((x, y) => y.start - x.start);
+  for (const s of list.slice(keep)) await DB.drop(s.sid);
+}
+
+async function renderHistory() {
+  const list = (await DB.all('sessions')).sort((x, y) => y.start - x.start);
+  rows('histRows', list.length ? list.map((s) => { const a = analyse(s); return [new Date(s.start).toLocaleDateString('de-DE') + ' ' + fmtTime(s.start), fmtDur(a.wall) + (s.ended ? '' : ' abgebr.') + (a.gap > 15000 ? ' · Lücke ' + fmtMin(a.gap) : '')]; }) : [['–', 'noch keine']]);
+  // Eine Aufnahme, die nicht sauber beendet wurde, wird beim nächsten Öffnen ausgewertet.
+  if (!R.on && list[0] && !list[0].ended && $('verdict').textContent === '–') showResult(list[0]);
+}
+
+// ───────────── Kamera und QR ─────────────
+const Q = { stream: null, timer: 0, t0: 0, detector: null, via: '' };
+async function openScan() {
+  $('scan').classList.add('vis'); $('scanMsg').textContent = 'Kamera startet …';
+  try {
+    Q.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } } });
+  } catch (e) { $('scanMsg').textContent = 'Kamera: ' + (e.name || 'Fehler'); qrResult(false, 'Kamera: ' + (e.name || 'Fehler')); return; }
+  const v = $('video'); v.srcObject = Q.stream; await v.play().catch(() => {});
+  Q.detector = null; Q.via = 'jsQR';
+  try {
+    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { Q.detector = new BarcodeDetector({ formats: ['qr_code'] }); Q.via = 'BarcodeDetector'; }
+  } catch (e) {}
+  if (!Q.detector && !window.jsQR) await loadScript('jsqr-1.4.0.js');
+  $('scanMsg').textContent = 'Suche QR-Code … (' + Q.via + ')';
+  Q.t0 = Date.now();
+  const cv = document.createElement('canvas'); const g = cv.getContext('2d');
+  const scan = async () => {
+    if (!Q.stream) return;
+    let text = null;
+    try {
+      if (Q.detector) { const r = await Q.detector.detect(v); if (r.length) text = r[0].rawValue; }
+      else if (window.jsQR && v.videoWidth) {
+        const w = 400, h = Math.round(400 * v.videoHeight / v.videoWidth); cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h);
+        const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (r) text = r.data;
+      }
+    } catch (e) { $('scanMsg').textContent = 'Fehler: ' + e.name; }
+    if (text) { const secs = ((Date.now() - Q.t0) / 1000).toFixed(1); closeScan(); qrResult(true, text, secs); return; }
+    Q.timer = setTimeout(scan, 250);
+  };
+  scan();
+}
+function loadScript(src) { return new Promise((res) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = res; document.head.appendChild(s); }); }
+function closeScan() {
+  clearTimeout(Q.timer); if (Q.stream) Q.stream.getTracks().forEach((t) => t.stop()); Q.stream = null; $('scan').classList.remove('vis');
+}
+function qrResult(ok, text, secs) {
+  rows('qrRows', ok ? [['Gelesen', 'ja (' + Q.via + ')', true], ['Dauer', secs + ' s'], ['Länge', text.length + ' Zeichen'], ['Anfang', text.slice(0, 40)]] : [['Gelesen', text, false]]);
+}
+
+// ───────────── Netz ─────────────
+// Ohne Key antworten die Anbieter mit 401. Kommt die Antwort an, sind Netz und CORS in Ordnung.
+const NET = [
+  ['ElevenLabs', 'https://api.elevenlabs.io/v1/models', { headers: { 'xi-api-key': 'test' } }],
+  ['Anthropic', 'https://api.anthropic.com/v1/models', { headers: { 'x-api-key': 'test', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } }],
+  ['Unisono-Konto', 'https://bmjqvayuezbabuqzcnwn.supabase.co/auth/v1/health', { headers: { apikey: 'sb_publishable_Fhu-ZmklA7P4Up8c0QX-SQ_4j6bhudx' } }]
+];
+async function testNet() {
+  rows('netRows', NET.map(([n]) => [n, 'prüfe …']));
+  const out = [];
+  for (const [name, url, opts] of NET) {
+    const t0 = Date.now();
+    try { const r = await fetchT(url, opts, 10000); out.push([name, 'erreichbar (' + r.status + ', ' + (Date.now() - t0) + ' ms)', true]); }
+    catch (e) { out.push([name, e.name === 'AbortError' ? 'Zeitlimit' : 'blockiert (Netz/CORS)', false]); }
+    rows('netRows', out.concat(NET.slice(out.length).map(([n]) => [n, 'prüfe …'])));
+  }
+}
+
+// ───────────── Gerät ─────────────
+async function waitFor(fn, ms) { const t0 = Date.now(); while (!fn() && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 100)); return !!fn(); }
+async function testDevice() {
+  const list = [];
+  const chrome = (navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || '?';
+  list.push(['Webview', 'Chrome ' + chrome]);
+  list.push(['R1-Bridge', IS_R1 ? 'ja' : 'nein (Browser)', IS_R1]);
+  const formats = MIME_CANDIDATES.filter((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m));
+  list.push(['MediaRecorder', formats.length ? formats[0] : 'fehlt', formats.length > 0]);
+  list.push(['Weitere Formate', formats.slice(1).join(', ') || '–']);
+  list.push(['Wake Lock', 'wakeLock' in navigator ? 'vorhanden (nicht benutzt)' : 'fehlt', 'wakeLock' in navigator]);
+  list.push(['BarcodeDetector', 'BarcodeDetector' in window ? 'vorhanden' : 'fehlt (jsQR)', 'BarcodeDetector' in window]);
+  // IndexedDB: Zähler, wie oft die Creation geöffnet wurde (zeigt, ob die Daten bleiben)
+  try { const n = ((await DB.get('meta', 'opens')) || 0) + 1; await DB.put('meta', n, 'opens'); list.push(['IndexedDB', 'ja, ' + n + '. Start', true]); }
+  catch (e) { list.push(['IndexedDB', 'fehlt: ' + e.name, false]); }
+  try { const est = await navigator.storage.estimate(); list.push(['Speicher frei', fmtMB(est.quota - est.usage) + ' von ' + fmtMB(est.quota)]); } catch (e) {}
+  try { const p = navigator.storage.persist ? await navigator.storage.persist() : false; list.push(['Dauerhaft', p ? 'ja' : 'nein', p]); } catch (e) {}
+  rows('devRows', list.concat([['creationStorage', 'warte …']]));
+  const has = await waitFor(() => window.creationStorage, 3000);
+  if (has) {
+    try {
+      await window.creationStorage.secure.setItem('diktat_r1_test', btoa('ok ' + Date.now()));
+      const back = atob(await window.creationStorage.secure.getItem('diktat_r1_test'));
+      list.push(['creationStorage', 'ja, secure: ' + back.slice(0, 2), true]);
+    } catch (e) { list.push(['creationStorage', 'ja, secure: ' + e.name, false]); }
+  } else list.push(['creationStorage', 'fehlt', false]);
+  rows('devRows', list);
+}
+
+// ───────────── Tasten und Ereignisse ─────────────
+const keyLog = [];
+function logKey(name) { keyLog.unshift(fmtTime(Date.now()) + '  ' + name); keyLog.length = Math.min(keyLog.length, 6); $('keyRows').innerHTML = keyLog.map(esc).join('<br>'); }
+let lastClick = 0, lastLongEnd = 0, longActive = false;
+// Kurz drücken = Start/Stopp. Ein Doppelklick kommt als zwei sideClick in ~50 ms: den zweiten ignorieren.
+function toggle() { const t = Date.now(); if (t - lastClick < 600) return; lastClick = t; R.on ? stopRecording() : startRecording(); }
+window.addEventListener('sideClick', () => { logKey('sideClick'); if ($('scan').classList.contains('vis')) return closeScan(); if (Date.now() - lastLongEnd < 600) return; toggle(); });
+window.addEventListener('longPressStart', () => { logKey('longPressStart'); longActive = true; addMarker(); });
+window.addEventListener('longPressEnd', () => { logKey('longPressEnd'); longActive = false; lastLongEnd = Date.now(); });
+window.addEventListener('scrollUp', () => { logKey('scrollUp'); $('page').scrollBy(0, -70); });
+window.addEventListener('scrollDown', () => { logKey('scrollDown'); $('page').scrollBy(0, 70); });
+document.addEventListener('visibilitychange', () => { logEvent(document.hidden ? 'versteckt' : 'sichtbar'); if (!document.hidden) resumeIfNeeded(); });
+window.addEventListener('pagehide', () => logEvent('pagehide'));
+document.addEventListener('freeze', () => logEvent('eingefroren'));
+document.addEventListener('resume', () => { logEvent('aufgetaut'); resumeIfNeeded(); });
+window.addEventListener('online', () => logEvent('online'));
+window.addEventListener('offline', () => logEvent('offline'));
+
+$('orb').addEventListener('click', toggle);
+$('play').addEventListener('click', playLast);
+$('qrBtn').addEventListener('click', openScan);
+$('scanClose').addEventListener('click', closeScan);
+$('netBtn').addEventListener('click', testNet);
+
+// Desktop-Vorschau: Leertaste = Seitentaste, L = lang drücken, Pfeile = Scrollrad
+if (!IS_R1) {
+  window.addEventListener('keydown', (e) => {
+    const map = { ' ': 'sideClick', ArrowUp: 'scrollUp', ArrowDown: 'scrollDown' };
+    if (map[e.key]) { e.preventDefault(); window.dispatchEvent(new Event(map[e.key])); }
+    if (e.key === 'l' && !e.repeat) window.dispatchEvent(new Event('longPressStart'));
+  });
+  window.addEventListener('keyup', (e) => { if (e.key === 'l') window.dispatchEvent(new Event('longPressEnd')); });
+}
+
+$('ver').textContent = 'v' + APP_VERSION + (IS_R1 ? ' · R1' : ' · Browser');
+rows('qrRows', [['Gelesen', 'noch nicht getestet']]);
+rows('netRows', [['Anbieter', 'noch nicht geprüft']]);
+testDevice();
+renderHistory();
+</script>
+</body>
+</html>
