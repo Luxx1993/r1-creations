@@ -30,7 +30,14 @@ const SYNC_PW = 'mein langes sync passwort';
 const { key: vkey, vault } = await vaultCore.createVault(SYNC_PW, UID);
 vault.keys = {
   elevenlabs: { ...(await vaultCore.encryptKey(vkey, UID, 'elevenlabs', 'el-from-vault')), at: new Date().toISOString() },
-  anthropic: { ...(await vaultCore.encryptKey(vkey, UID, 'anthropic', 'an-from-vault')), at: new Date().toISOString() }
+  anthropic: { ...(await vaultCore.encryptKey(vkey, UID, 'anthropic', 'an-from-vault')), at: new Date().toISOString() },
+  openrouter: { ...(await vaultCore.encryptKey(vkey, UID, 'openrouter', 'or-from-vault')), at: new Date().toISOString() }
+};
+// Settings as Unisono Web stores them in the account: each section holds the localStorage text.
+const SETTINGS = {
+  providers: { value: JSON.stringify({ assembly: { region: 'eu' }, openrouter: { region: 'eu' }, azure: { endpoint: 'https://x.cognitiveservices.azure.com' } }), at: '2026-12-18T10:00:00.000Z' },
+  styles: { value: JSON.stringify([{ id: 's-bau', name: 'Bauprotokoll', prompt: 'Schreibe es als knappes Bauprotokoll.' }]), at: '2026-12-18T10:00:00.000Z' },
+  dictation: { value: JSON.stringify({ engine: 'elevenlabs', model: 'scribe_v2', llmProvider: 'openrouter', llmModel: 'anthropic/claude-sonnet-5-5', style: 's-bau', language: 'de' }), at: '2026-12-18T11:00:00.000Z' }
 };
 
 // ── Static server ──
@@ -75,6 +82,15 @@ await ctx.route('https://api.anthropic.com/**', async (route) => {
   calls.push({ to: 'anthropic', key: req.headers()['x-api-key'], model: b.model, system: b.system });
   json(route, 200, { content: [{ type: 'text', text: 'Der kah geh 300 Nachtrag.' }] });
 });
+// OpenRouter (EU address from the account's provider settings): live model list and chat
+await ctx.route('https://eu.openrouter.ai/**', async (route) => {
+  const req = route.request(); const u = new URL(req.url());
+  if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+  if (u.pathname.endsWith('/models')) { calls.push({ to: 'openrouter-models', key: req.headers().authorization }); return json(route, 200, { data: ['openai/gpt-6-luna', 'anthropic/claude-sonnet-5-5', 'qwen/qwen3.8-27b', 'openai/whisper-large-v3'].concat(Array.from({ length: 30 }, (_, i) => 'vendor/model-' + i)).map((id) => ({ id })) }); }
+  const b = JSON.parse(req.postData() || '{}');
+  calls.push({ to: 'openrouter', key: req.headers().authorization, model: b.model, system: b.messages && b.messages[0].content });
+  json(route, 200, { choices: [{ message: { content: 'Der kah geh 300 Nachtrag.' } }] });
+});
 const rows = { dictations: [], transcripts: [] };
 await ctx.route('https://bmjqvayuezbabuqzcnwn.supabase.co/**', async (route) => {
   const req = route.request(); const u = new URL(req.url());
@@ -88,6 +104,7 @@ await ctx.route('https://bmjqvayuezbabuqzcnwn.supabase.co/**', async (route) => 
   if (auth !== 'Bearer at-1') return json(route, 401, { message: 'JWT' });
   if (u.pathname === '/rest/v1/glossary') return json(route, 200, [{ kind: 'terms', content: 'Bauleiter Meier\n# Projekt\nKG 300' }, { kind: 'replacements', content: [{ from: 'kah geh', to: 'KG', wholeWord: true }] }]);
   if (u.pathname === '/rest/v1/key_vault') return json(route, 200, [vault]);
+  if (u.pathname === '/rest/v1/settings') return json(route, 200, [{ sections: SETTINGS }]);
   const table = u.pathname.replace('/rest/v1/', '');
   if (rows[table] && req.method() === 'POST') { rows[table].push(...JSON.parse(req.postData())); calls.push({ to: table, prefer: req.headers().prefer, conflict: u.searchParams.get('on_conflict') }); return route.fulfill({ status: 201, headers: cors }); }
   json(route, 404, {});
@@ -155,6 +172,22 @@ await page.fill('#vfPw', SYNC_PW); await page.click('#formOk');
 await page.waitForFunction(() => screen === 'list', null, { timeout: 20000 });
 check(await page.evaluate(() => sec.keys.elevenlabs === 'el-from-vault' && sec.keys.anthropic === 'an-from-vault'), 'vault unlocked: keys decrypted (AES-GCM from Unisono)');
 check(await page.evaluate(() => glo.from === 'dem Konto' && glo.terms.includes('KG 300')), 'glossary from the account');
+check(await page.evaluate(() => S.providerSettings.get('assembly', 'region') === 'eu' && S.providerSettings.get('azure', 'endpoint') && sec.settings.openrouter.region === 'eu'), 'provider settings from the account (region, Azure endpoint)');
+check(await page.evaluate(() => glo.styles.length === 1 && glo.styles[0].name === 'Bauprotokoll'), 'own styles from the account');
+check(await page.evaluate(() => cfg.engine === 'elevenlabs' && cfg.model === 'scribe_v2' && cfg.llm === 'openrouter' && cfg.llmModel === 'anthropic/claude-sonnet-5-5' && cfg.style === 's-bau'), 'dictation choice from Unisono', await page.evaluate(() => JSON.stringify(cfg)));
+await page.waitForFunction(() => glo.models && glo.models.openrouter && glo.models.openrouter.length > 10, null, { timeout: 8000 }).catch(() => {});
+check(await page.evaluate(() => glo.models.openrouter && glo.models.openrouter.includes('vendor/model-29') && !glo.models.openrouter.includes('openai/whisper-large-v3')), 'OpenRouter model list loaded live (no speech models)',
+  await page.evaluate(() => (glo.models.openrouter || []).length + ' models'));
+check(calls.some((c) => c.to === 'openrouter-models' && c.key === 'Bearer or-from-vault'), 'model list asked with the key from the vault');
+await page.evaluate(() => openModelList(0)); await sleep(200);
+check(await screenNow() === 'list' && /KI-Modell/.test(await text('listTitle')) && await page.evaluate(() => list.items[list.sel].html === 'anthropic/claude-sonnet-5-5'), 'model list opens on the current model');
+await page.screenshot({ path: path.join(SHOTS, 'models.png') });
+await fire('scrollDown'); await sleep(50); await fire('sideClick'); await sleep(200);
+check(await page.evaluate(() => cfg.llmModel !== 'anthropic/claude-sonnet-5-5' && screen === 'list' && /Einstellungen/.test(document.getElementById('listTitle').textContent)), 'wheel + short press picks another model', await page.evaluate(() => cfg.llmModel));
+await page.evaluate(() => { cfg.llmModel = 'anthropic/claude-sonnet-5-5'; });
+await page.evaluate(() => { cfg.llm = 'anthropic'; cfg.llmModel = 'claude-haiku-5-5'; }); await page.evaluate(() => Cloud.pullSettings());
+check(await page.evaluate(() => cfg.llm === 'anthropic'), 'a choice made on the R1 stays until Unisono changes it');
+await page.evaluate(() => { cfg.llm = 'openrouter'; cfg.llmModel = 'anthropic/claude-sonnet-5-5'; saveCfg(); });
 await page.evaluate(async () => { const r = (await DB.all('recs')).find((x) => x.status === 'done'); r.sync = 'pending'; await DB.put('recs', r); await runQueue(); });
 await sleep(500);
 const d = rows.dictations[0];
@@ -186,6 +219,8 @@ elevenMode = 'ok';
 await page.evaluate(async () => { const r = (await DB.all('recs')).sort((a, b) => b.start - a.start)[0]; r.retryAt = 0; await DB.put('recs', r); runQueue(); });
 await waitLatest((r) => r.status === 'done');
 check(true, 'retried when back online');
+const orc = calls.filter((c) => c.to === 'openrouter').pop();
+check(orc && orc.key === 'Bearer or-from-vault' && orc.model === 'anthropic/claude-sonnet-5-5' && /Bauprotokoll/.test(orc.system), 'cleanup through OpenRouter (EU) with the own style', JSON.stringify(orc && { model: orc.model }));
 await sleep(300);
 
 // ── History, wheel and too-short recordings ──

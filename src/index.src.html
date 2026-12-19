@@ -163,7 +163,7 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: ro
 /*UNISONO*/
 <script>
 'use strict';
-const APP_VERSION = '0.1.2';
+const APP_VERSION = '0.1.3';
 const S = window.Unisono;
 const core = S.dictationCore;
 const IS_R1 = typeof PluginMessageHandler !== 'undefined';
@@ -249,7 +249,8 @@ const DB = (() => {
 // Einstellungen (nicht geheim), Geheimnisse (Keys, Anmeldung) und Glossar
 let cfg = { engine: '', model: '', llm: '', llmModel: '', style: 'cleanup', kind: 'auto', lang: 'de', theme: 'dark' };
 let sec = { keys: {}, settings: {}, session: null };
-let glo = { terms: [], rules: [], from: '' };
+// glo: was aus dem Konto kommt (Fachbegriffe, Ersetzungen, eigene Stile) und die live geladenen Modelllisten der KI.
+let glo = { terms: [], rules: [], from: '', styles: [], models: {} };
 const saveCfg = () => Store.set('plain', 'cfg', cfg);
 const saveSec = () => Store.set('secure', 'sec', sec);
 const saveGlo = () => Store.set('plain', 'glo', glo);
@@ -268,25 +269,55 @@ const getKey = (id) => sec.keys[keyIdOf(id)] || '';
 const engines = () => Object.keys(S.apis).filter((id) => hasKey(id));
 const llms = () => Object.keys(S.llms).filter((id) => hasKey(id, S.llms));
 const modelsOf = (id) => ((S.apis[id] && S.apis[id].models) || []).map((m) => (typeof m === 'string' ? { id: m, name: m } : m));
-const llmModelsOf = (id) => (S.llms[id] ? S.llms[id].models.slice() : []);
+// KI-Modelle: die festen aus Unisono, dazu die Liste des Anbieters (live geladen, siehe loadLlmModels) und das
+// gewählte Modell, auch wenn es in keiner Liste steht (in Unisono von Hand eingetragen).
+function llmModelsOf(id) {
+  if (!S.llms[id]) return [];
+  const m = S.llms[id].models.concat((glo.models && glo.models[id]) || []);
+  if (cfg.llm === id && cfg.llmModel) m.push(cfg.llmModel);
+  return m.filter((x, i, a) => x && a.indexOf(x) === i);
+}
+// Wie Unisono (llm.js loadModels): GET /models beim Anbieter, für jede KI mit Key, deren Liste live kommt.
+async function loadLlmModels() {
+  if (navigator.onLine === false) return;
+  glo.models = glo.models || {};
+  const ids = llms().filter((id) => S.llms[id].live);
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const list = await S.llmApi.loadModels(id, getKey(id));
+      if (list && list.fromCatalog) glo.models[id] = list.slice(0, 400);
+    } catch (e) {}
+  }));
+  await saveGlo(); fixChoices(); saveCfg();
+}
 const shortLabel = (label) => String(label || '').replace(/\s*\(.*\)$/, '');
 function engineLabel(id) { return S.apis[id] ? shortLabel(S.apis[id].label) : 'keine'; }
 function llmLabel(id) { return S.llms[id] ? shortLabel(S.llms[id].label) : 'aus'; }
 // Farbpunkt je Anbieter (nur Anbieter tragen Farbe, DESIGN.md): diktat-design.md §2, sonst gedeckt neutral.
 const PROVIDER_DOT = { elevenlabs: '#D69A4E', anthropic: '#C07A7A', gladia: '#7664C0', assembly: '#6170B2', mistral: '#D9833F' };
 
+// Auswahl aus Unisono (cfg.want, siehe Cloud.pullSettings): übernehmen, sobald der Key des Anbieters da ist. Beim
+// Anmelden kommen die Einstellungen vor den Keys; bis dahin gilt die Auswahl auf dem R1.
+function applyWanted() {
+  const w = cfg.want; if (!w) return;
+  if (w.engine && hasKey(w.engine)) { cfg.engine = w.engine; cfg.model = w.model || ''; delete w.engine; }
+  if (w.llm === 'none') { cfg.llm = 'none'; delete w.llm; }
+  else if (w.llm && hasKey(w.llm, S.llms)) { cfg.llm = w.llm; cfg.llmModel = w.llmModel || ''; delete w.llm; }
+  if (!w.engine && !w.llm) delete cfg.want;
+}
 // Gewählte Anbieter prüfen: fehlt der Key, den ersten mit Key nehmen (ElevenLabs bzw. Anthropic zuerst, wie Unisono).
 function fixChoices() {
+  applyWanted();
   const e = engines();
   if (!e.includes(cfg.engine)) cfg.engine = ['elevenlabs'].concat(e).find((id) => e.includes(id)) || '';
   const ms = modelsOf(cfg.engine).map((m) => m.id);
   if (cfg.engine && !ms.includes(cfg.model)) cfg.model = ms[0] || '';
   const l = llms();
-  if (cfg.llm && cfg.llm !== 'none' && !l.includes(cfg.llm)) cfg.llm = '';
+  if (cfg.llm && cfg.llm !== 'none' && !l.includes(cfg.llm)) { cfg.llm = ''; cfg.llmModel = ''; }
   if (!cfg.llm) cfg.llm = ['anthropic'].concat(l).find((id) => l.includes(id)) || '';   // 'none' = vom Nutzer ausgeschaltet
   if (cfg.llm && cfg.llm !== 'none') {
     const lm = llmModelsOf(cfg.llm);
-    if (!cfg.llmModel || (lm.length && !lm.includes(cfg.llmModel) && S.llms[cfg.llm].defaultModel !== cfg.llmModel)) cfg.llmModel = S.llms[cfg.llm].defaultModel || lm[0] || '';
+    if (!cfg.llmModel) cfg.llmModel = S.llms[cfg.llm].defaultModel || lm[0] || '';
   }
 }
 
@@ -603,7 +634,7 @@ async function transcribeWithRetry(api, file, options) {
 }
 // Rohtext → Stil (Aufräumen …) mit der gewählten KI. Ohne KI oder bei Fehler: Rohtext mit Hinweis.
 async function tidy(source, signal) {
-  const style = cfg.style === core.RAW_STYLE_ID ? null : core.findStyle(cfg.style, []);
+  const style = cfg.style === core.RAW_STYLE_ID ? null : core.findStyle(cfg.style, glo.styles) || core.findStyle('cleanup', []);
   if (!style) return { text: source, styleId: core.RAW_STYLE_ID, styleName: 'Rohtext' };
   if (cfg.llm === 'none') return { text: source, styleId: core.RAW_STYLE_ID, styleName: 'Rohtext' };
   if (!cfg.llm) return { text: source, styleId: core.RAW_STYLE_ID, styleName: 'Rohtext', warn: 'Kein KI-Key: Rohtext ohne Aufräumen.' };
@@ -719,21 +750,21 @@ async function openHistory() {
 function openSettings(sel) {
   fixChoices();
   const dot = (id) => '<i class="dot" style="--pk:' + (PROVIDER_DOT[id] || 'var(--text-tertiary)') + '"></i>';
-  const styles = [{ id: core.RAW_STYLE_ID, name: 'Rohtext' }].concat(core.allStyles([]).map((s) => ({ id: s.id, name: s.name })));
+  const styles = [{ id: core.RAW_STYLE_ID, name: 'Rohtext' }].concat(core.allStyles(glo.styles).map((s) => ({ id: s.id, name: s.name })));
   const cycle = (arr, cur) => arr[(Math.max(0, arr.indexOf(cur)) + 1) % arr.length];
   const items = [
     { group: 'Konto' },
     sec.session ? row('Konto', esc(sec.session.user.email), { run: openAccount }) : row('Konto verbinden', 'E-Mail', { run: openLogin }),
     row('Key eintippen', Object.keys(sec.keys).length + ' Keys', { run: () => openKeyForm() }),
     { group: 'Spracherkennung' },
-    row('Anbieter', cfg.engine ? dot(cfg.engine) + esc(engineLabel(cfg.engine)) : 'kein Key', { run: () => { const e = engines(); if (e.length) { cfg.engine = cycle(e, cfg.engine); cfg.model = ''; fixChoices(); saveCfg(); } openSettings(list.sel); } }),
+    row('Anbieter', cfg.engine ? dot(cfg.engine) + esc(engineLabel(cfg.engine)) : 'kein Key', { run: () => { const e = engines(); if (e.length) { if (cfg.want) delete cfg.want.engine; cfg.engine = cycle(e, cfg.engine); cfg.model = ''; fixChoices(); saveCfg(); } openSettings(list.sel); } }),
     row('Modell', esc((modelsOf(cfg.engine).find((m) => m.id === cfg.model) || { name: cfg.model || '–' }).name), { run: () => { const m = modelsOf(cfg.engine).map((x) => x.id); if (m.length) { cfg.model = cycle(m, cfg.model); saveCfg(); } openSettings(list.sel); } }),
     row('Sprache', { de: 'Deutsch', en: 'Englisch', auto: 'Automatisch' }[cfg.lang], { run: () => { cfg.lang = cycle(['de', 'en', 'auto'], cfg.lang); saveCfg(); openSettings(list.sel); } }),
     row('Art', { auto: 'Automatisch', note: 'Notiz', talk: 'Gespräch' }[cfg.kind], { run: () => { cfg.kind = cycle(['auto', 'note', 'talk'], cfg.kind); saveCfg(); openSettings(list.sel); } }),
     { group: 'Aufräumen (Notiz)' },
     row('Stil', esc((styles.find((s) => s.id === cfg.style) || styles[1]).name), { run: () => { cfg.style = cycle(styles.map((s) => s.id), cfg.style); saveCfg(); openSettings(list.sel); } }),
-    row('KI', S.llms[cfg.llm] ? dot(cfg.llm) + esc(llmLabel(cfg.llm)) : cfg.llm === 'none' ? 'aus' : 'kein Key', { run: () => { const l = llms(); cfg.llm = cycle(['none'].concat(l), cfg.llm); cfg.llmModel = ''; fixChoices(); saveCfg(); openSettings(list.sel); } }),
-    row('KI-Modell', esc(S.llms[cfg.llm] ? cfg.llmModel : '–'), { run: () => { const m = llmModelsOf(cfg.llm); if (m.length) { cfg.llmModel = cycle(m, cfg.llmModel); saveCfg(); } openSettings(list.sel); } }),
+    row('KI', S.llms[cfg.llm] ? dot(cfg.llm) + esc(llmLabel(cfg.llm)) : cfg.llm === 'none' ? 'aus' : 'kein Key', { run: () => { const l = llms(); if (cfg.want) delete cfg.want.llm; cfg.llm = cycle(['none'].concat(l), cfg.llm); cfg.llmModel = ''; fixChoices(); saveCfg(); openSettings(list.sel); } }),
+    row('KI-Modell', esc(S.llms[cfg.llm] ? cfg.llmModel || '–' : '–'), { run: () => openModelList(list.sel) }),
     row('Fachbegriffe', glo.terms.length + ' · ' + glo.rules.length + ' Regeln', { run: () => toast(glo.from ? 'Aus ' + glo.from + '. Bearbeiten in Unisono (Fachbegriffe).' : 'Kommen aus dem Konto (Unisono › Fachbegriffe).', 3500) }),
     { group: 'Mehr' },
     row('Darstellung', cfg.theme === 'dark' ? 'Dunkel' : 'Hell', { run: () => { cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark'; applyTheme(); saveCfg(); openSettings(list.sel); } }),
@@ -741,6 +772,16 @@ function openSettings(sel) {
     row('Zurück', '', { run: () => show('home') })
   ];
   openList({ title: 'Einstellungen', items, sel: sel == null ? 1 : sel, back: () => show('home') });
+}
+// KI-Modell aus einer Liste wählen (OpenRouter u. a. haben Hunderte): Scrollrad bewegt, Seitentaste kurz wählt.
+function openModelList(back) {
+  const m = llmModelsOf(cfg.llm);
+  if (!m.length) { toast(S.llms[cfg.llm] ? 'Keine Modelle. Netz prüfen, die Liste kommt vom Anbieter.' : 'Erst eine KI wählen.'); return; }
+  openList({
+    title: 'KI-Modell', meta: llmLabel(cfg.llm) + ' · ' + m.length,
+    items: m.map((id) => ({ html: esc(id), run: () => { cfg.llmModel = id; saveCfg(); openSettings(back); } })),
+    sel: Math.max(0, m.indexOf(cfg.llmModel)), back: () => openSettings(back)
+  });
 }
 function applyTheme() {
   document.documentElement.dataset.theme = cfg.theme;
@@ -760,7 +801,8 @@ $('formBack').addEventListener('click', () => form && form.back());
 $('formBody').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const ins = [...$('formBody').querySelectorAll('input')]; const i = ins.indexOf(e.target); if (i < ins.length - 1) ins[i + 1].focus(); else form.submit(); } });
 
 function openKeyForm(id) {
-  const all = Object.keys(S.apis).concat(Object.keys(S.llms)).filter((x, i, a) => a.indexOf(x) === i && !LOCAL_ONLY.includes(x) && x !== 'azure');
+  // Azure braucht zusätzlich den Endpunkt; der kommt aus dem Konto (Unisono › Anbieter).
+  const all = Object.keys(S.apis).concat(Object.keys(S.llms)).filter((x, i, a) => a.indexOf(x) === i && !LOCAL_ONLY.includes(x) && (x !== 'azure' || S.providerSettings.get('azure', 'endpoint')));
   id = id || cfg.engine || 'elevenlabs';
   const label = (S.apis[id] || S.llms[id] || {}).label || id;
   openForm({
@@ -768,7 +810,7 @@ function openKeyForm(id) {
     html: '<label class="label">Anbieter</label><div class="item row" id="kfProv"><span class="n">' + esc(shortLabel(label)) + '</span><span class="v">ändern ›</span></div>'
       + '<label class="label" for="kfKey">API-Key</label><input id="kfKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(sec.keys[keyIdOf(id)] || '') + '">'
       + '<p class="note">Bequemer: einmal mit dem Unisono-Konto anmelden, dann kommen alle Keys mit.</p>',
-    submit: () => { const v = $('kfKey').value.trim(); if (v) sec.keys[keyIdOf(id)] = v; else delete sec.keys[keyIdOf(id)]; saveSec(); fixChoices(); saveCfg(); toast(v ? 'Key gespeichert.' : 'Key entfernt.'); openSettings(); },
+    submit: () => { const v = $('kfKey').value.trim(); if (v) sec.keys[keyIdOf(id)] = v; else delete sec.keys[keyIdOf(id)]; saveSec(); fixChoices(); saveCfg(); toast(v ? 'Key gespeichert.' : 'Key entfernt.'); openSettings(); loadLlmModels(); },
     back: () => openSettings()
   });
   $('kfProv').addEventListener('click', () => openKeyForm(all[(all.indexOf(id) + 1) % all.length]));
@@ -816,6 +858,38 @@ const Cloud = {
     const m = {}; (rows || []).forEach((r) => { m[r.kind] = r.content; });
     if ('terms' in m || 'replacements' in m) { glo = { terms: parseTerms(m.terms || ''), rules: core.sanitizeRules(m.replacements || []), from: 'dem Konto' }; await saveGlo(); }
   },
+  // Einstellungen aus dem Konto (Tabelle settings, nur lesen): sections[name] = { value, at }, value ist der Text, den
+  // Unisono im localStorage hält (unisono-desktop/js/sync-core.js SETTINGS_SECTIONS).
+  //  providers  Region, Azure-Endpunkt u. a. (unisono_provider_settings)
+  //  styles     eigene Stile (unisono_dictation_styles)
+  //  dictation  Engine, Modell, KI, KI-Modell, Stil (unisono_dictation). Nur übernommen, wenn es sich in Unisono
+  //             geändert hat; eine Auswahl hier auf dem R1 bleibt bis dahin.
+  async pullSettings() {
+    const rows = await Cloud.rest('settings?select=sections');
+    const sections = (rows && rows[0] && rows[0].sections) || {};
+    const val = (name) => { const v = sections[name] && sections[name].value; if (v == null) return null; try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return null; } };
+    const prov = val('providers');
+    if (prov && typeof prov === 'object') {
+      S.providerSettings.clear(); sec.settings = {};
+      Object.keys(prov).forEach((id) => Object.keys(prov[id] || {}).forEach((f) => { S.providerSettings.set(id, f, prov[id][f]); }));
+      Object.keys(prov).forEach((id) => { const o = {}; Object.keys(prov[id] || {}).forEach((f) => { const x = S.providerSettings.get(id, f); if (x) o[f] = x; }); if (Object.keys(o).length) sec.settings[id] = o; });
+      await saveSec();
+    }
+    const styles = val('styles');
+    if (styles) { glo.styles = core.sanitizeCustomStyles(styles); await saveGlo(); }
+    const d = val('dictation'), at = sections.dictation && sections.dictation.at;
+    if (d && typeof d === 'object' && at && at !== cfg.dictationAt) {
+      cfg.dictationAt = at;
+      const w = {};
+      if (d.engine && S.apis[d.engine] && !LOCAL_ONLY.includes(d.engine)) { w.engine = d.engine; w.model = d.model || ''; }
+      if (d.style === core.RAW_STYLE_ID) w.llm = 'none';
+      else if (d.llmProvider && S.llms[d.llmProvider] && !LOCAL_ONLY.includes(d.llmProvider)) { w.llm = d.llmProvider; w.llmModel = d.llmModel || ''; }
+      cfg.want = w;
+      if (d.style && d.style !== core.RAW_STYLE_ID) cfg.style = d.style;
+      if (['de', 'en', 'auto'].includes(d.language)) cfg.lang = d.language;
+      fixChoices(); await saveCfg();
+    }
+  },
   // API-Keys aus dem Tresor (key_vault), entschlüsselt mit dem Sync-Passwort (unisono-desktop/js/key-vault-core.js)
   async vault() { const rows = await Cloud.rest('key_vault?select=kdf_salt,kdf_iterations,verifier,keys'); return rows && rows[0]; },
   async unlock(password) {
@@ -840,6 +914,7 @@ const Cloud = {
     if (!sec.session || navigator.onLine === false) return;
     try {
       await Cloud.pullGlossary();
+      await Cloud.pullSettings().catch(() => {});
       const key = await DB.get('meta', 'vault:' + sec.session.user.id);
       if (key) await Cloud.readKeys(key);
     } catch (e) { if (/abgelaufen/.test(e.message)) toast(e.message, 4000); }
@@ -886,7 +961,7 @@ function openLogin() {
       $('formOk').textContent = '…';
       try { await Cloud.signIn(email, pw); }
       catch (e) { $('formOk').textContent = 'Anmelden'; return toast(e.status === 400 ? 'E-Mail oder Passwort falsch.' : explain(e), 4000); }
-      try { await Cloud.pullGlossary(); } catch (e) {}
+      try { await Cloud.pullGlossary(); await Cloud.pullSettings(); } catch (e) {}
       openVault();
     },
     back: () => openSettings()
@@ -904,7 +979,7 @@ function openVault() {
         const r = await Cloud.unlock(pw);
         if (r.none) { toast('Im Konto liegen keine Keys. In Unisono unter Konto und Sync › API-Keys ablegen oder hier eintippen.', 4500); return openSettings(); }
         if (r.wrong) { $('formOk').textContent = 'Entsperren'; return toast('Sync-Passwort falsch.'); }
-        toast(r.n + ' Keys übernommen.'); openSettings(); runQueue();
+        toast(r.n + ' Keys übernommen.'); openSettings(); runQueue(); loadLlmModels();
       } catch (e) { $('formOk').textContent = 'Entsperren'; toast(explain(e), 4000); }
     },
     back: () => openSettings()
@@ -999,6 +1074,7 @@ if (!IS_R1) {
   const all = await DB.all('recs').catch(() => []);
   for (const r of all) if (r.status === 'rec' || r.status === 'working') { r.status = 'queued'; r.stop = r.stop || Math.max(...r.segs.map((s) => s.last), r.start); await DB.put('recs', r); }
   await Cloud.refresh();
+  loadLlmModels().then(renderHome);
   renderHome();
   runQueue();
 })();

@@ -7,9 +7,9 @@ Design, Anbieter, Stile und Speicherformat kommen aus Unisono (`unisono-desktop`
 ![Install-QR](qr.png)
 
 R1: Creations-Karte → „add via QR code“ → scannen. Adresse:
-`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.2.html`
+`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.3.html`
 
-> Stand 0.1.2: im Browser getestet, auf dem R1 noch nicht. Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
+> Stand 0.1.3: im Browser getestet, auf dem R1 noch nicht. Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
 > Tasten, Speicher und Netz bestätigt, und die Aufnahme läuft bei ausgeschaltetem Bildschirm weiter.
 
 ## Bedienung
@@ -40,6 +40,9 @@ Keys stehen nie im Code, im Repo oder im Install-QR. Zwei Wege auf den R1:
 1. **Mit Konto:** Einstellungen → Konto verbinden (E-Mail und Passwort, Google-Login geht in der WebView nicht), dann das
    **Sync-Passwort**. Der R1 entschlüsselt die Keys aus dem Tresor des Kontos wie Unisono Web (PBKDF2 600 000, AES-GCM)
    und holt Fachbegriffe und Ersetzungen. Der entsperrte Schlüssel liegt nur im IndexedDB des R1.
+   Außerdem liest er die Einstellungen aus dem Konto (Tabelle `settings`, nur lesen): Anbieter-Einstellungen (Region,
+   Azure-Endpunkt), eigene Stile und die Auswahl im Diktat (Engine, Modell, KI, KI-Modell, Stil). Die Auswahl gilt,
+   sobald der Key des Anbieters da ist; eine Auswahl auf dem R1 bleibt, bis sie sich in Unisono wieder ändert.
 2. **Eintippen:** Einstellungen → Key eintippen (OS-Tastatur), auch ohne Konto.
 
 Die Anmeldung braucht es nur einmal. Eine Übergabe per QR-Code ist vorerst gestrichen: `BarcodeDetector` lässt die
@@ -59,7 +62,9 @@ Browser `localStorage` (Präfix `diktat_r1_`).
 Alle Unisono-Anbieter mit eigenem Key: Spracherkennung z. B. ElevenLabs (Standard, `scribe_v3`), Gladia, AssemblyAI,
 Mistral, OpenAI …; KI z. B. Anthropic (Standard, Claude Haiku 5.5), OpenAI, Mistral, Gemini, Cerebras … oder „aus“.
 Nur Anbieter, die der Browser direkt erreicht (CORS); Ollama und eigene Server fehlen, weil sie auf dem R1 nicht
-erreichbar sind. ElevenLabs EU-Endpunkt: nur mit Enterprise-Vertrag, daher `api.elevenlabs.io`.
+erreichbar sind. Microsoft Azure geht, wenn der Endpunkt im Konto steht. KI-Modelle: die festen aus Unisono plus die
+Liste des Anbieters, live geladen wie in Unisono (OpenRouter, Together AI, DeepInfra, OpenAI …); Auswahl in einer
+Liste mit dem Scrollrad. Ein in Unisono von Hand eingetragenes Modell bleibt wählbar. ElevenLabs EU-Endpunkt: nur mit Enterprise-Vertrag, daher `api.elevenlabs.io`.
 
 ## Lange Aufnahmen
 
