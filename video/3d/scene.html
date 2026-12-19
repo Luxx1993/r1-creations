@@ -29,6 +29,12 @@ const gltf = await new GLTFLoader().loadAsync('r1.glb');
 const model = gltf.scene; model.updateMatrixWorld(true);
 const parts = {};
 model.traverse((o) => { if (o.name && o.children.length && o.children[0].isMesh) parts[o.name] = o.children[0]; });
+// The model ships one material with alphaMode BLEND for every part, so the case shows the inner parts (the side
+// button's shaft through the scroll wheel). Make everything opaque except the camera glass.
+for (const [name, mesh] of Object.entries(parts)) {
+  if (name === 'GlassCamera') continue;
+  mesh.material = mesh.material.clone(); mesh.material.transparent = false; mesh.material.depthWrite = true; mesh.material.alphaTest = 0.5;
+}
 
 // Screen plane in world space: normal (area-weighted), centre, in-plane axes
 const sm = parts.Screen, pos = sm.geometry.attributes.position, idx = sm.geometry.index;
@@ -69,13 +75,15 @@ const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; 
 const glass = new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.0, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05 });
 glass.toneMapped = false; // keep the app colours true (white stays white)
 sm.material = glass;
-const imgs = []; let shown = -1, inset = 0.06;
-function drawScreen(i) {
-  if (i === shown) return; shown = i; const img = imgs[i];
+const imgs = []; let shown = '', inset = 0.06;
+// Screen i; with wipe > 0, screen `to` slides over it from the top (used for the dark → light theme switch)
+function drawScreen(i, to = -1, wipe = 0) {
+  const k = i + '|' + to + '|' + wipe.toFixed(3); if (k === shown) return; shown = k;
   const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
   const m = inset * cv.width, aw = cv.width - 2 * m, ah = cv.height - 2 * m;
-  const s = Math.min(aw / 240, ah / 282), w = 240 * s, h = 282 * s;
-  g.imageSmoothingQuality = 'high'; g.drawImage(img, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+  const s = Math.min(aw / 240, ah / 282), w = 240 * s, h = 282 * s, x = (cv.width - w) / 2, y = (cv.height - h) / 2;
+  g.imageSmoothingQuality = 'high'; g.drawImage(imgs[i], x, y, w, h);
+  if (to >= 0 && wipe > 0) { g.save(); g.beginPath(); g.rect(x, y, w, h * wipe); g.clip(); g.drawImage(imgs[to], x, y, w, h); g.restore(); }
   tex.needsUpdate = true;
 }
 // Side button: move it inwards along the device's "right" axis, expressed in the button's parent frame
@@ -86,8 +94,8 @@ const btnDir = new THREE.Vector3(1, 0, 0).applyQuaternion(qp.clone().invert()).d
 window.debug = (name, color) => { parts[name].material = new THREE.MeshBasicMaterial({ color }); };
 let bg = '#1f1c1a';
 window.setup = async ({ background, screens }) => { bg = background; scene.background = new THREE.Color(bg); for (const src of screens) { const im = new Image(); im.src = src; await im.decode(); imgs.push(im); } drawScreen(0); };
-window.pose = ({ ry = 0, rx = 0, rz = 0, x = 0, y = 0, dist = 3, press = 0, tx = 0, ty = 0, fov = 28, screen = 0 }) => {
-  drawScreen(screen);
+window.pose = ({ ry = 0, rx = 0, rz = 0, x = 0, y = 0, dist = 3, press = 0, tx = 0, ty = 0, fov = 28, screen = 0, to = -1, wipe = 0 }) => {
+  drawScreen(screen, to, wipe);
   pivot.rotation.set(rx, ry, rz); pivot.position.set(x * size.x, y * size.y, 0);
   btn.position.copy(btnHome).addScaledVector(btnDir, -press * 7);
   camera.fov = fov; camera.updateProjectionMatrix();
