@@ -8,8 +8,8 @@ in the same account as everything else, so you copy or edit it later on your pho
 
 | Part | What it does |
 | --- | --- |
-| [diktat for Android](https://github.com/Luxx1993/unisono-diktat) | Dictate into any app (floating button, voice input for your keyboard). English UI. |
-| [Unisono Web](https://unisono-app-seven.vercel.app/) | Account, key vault, history, transcripts, glossary and styles in the browser. German UI. |
+| [diktat for Android](https://github.com/Luxx1993/unisono-diktat) | Dictate into any app (floating button, voice input for your keyboard). |
+| [Unisono Web](https://unisono-app-seven.vercel.app/) | Account, key vault, history, transcripts, glossary and styles in the browser. |
 | **diktat r1** (this) | Record on the go: notes and meetings, text goes to the account, audio stays on the R1. |
 
 It also works on its own: type your keys on the R1 and the text stays on the device.
