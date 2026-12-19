@@ -13,6 +13,5 @@ läuft die Bewegung mit 25 fps ruckelfrei.
 node video/web/capture.mjs /pfad/zu/unisono-desktop out [history|archive]
 ```
 
-Der Checkout braucht die englische Oberfläche (Unisono PR #32) und die R1-Herkunft im Verlauf (PR #31). Solange beide
-nicht gemergt sind, lokal zusammenführen; die Zeile „· Rabbit R1“ braucht dann eine zusätzliche Übersetzungszeile in
-`js/i18n/dictation.js`.
+Der Checkout braucht die englische Oberfläche und die R1-Herkunft im Verlauf; beide sind seit Dezember 2026 auf `main`
+(Unisono PRs #32 und #31, Einzahl „1 speaker“ / „1 marker“ mit PR #33).
