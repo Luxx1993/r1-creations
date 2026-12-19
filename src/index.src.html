@@ -1,0 +1,1064 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=240, initial-scale=1, user-scalable=no">
+<title>diktat r1</title>
+<!--
+  diktat r1 – Diktiergerät für den Rabbit R1.
+  Aufnehmen → mit einem Anbieter aus Unisono transkribieren → als Notiz aufräumen oder als Gespräch mit Sprechern
+  ablegen → Text im Unisono-Konto (dictations / transcripts). Audio bleibt nur auf dem R1 (die letzten 10 Aufnahmen).
+
+  Aufbau: Diese Datei ist die Quelle (src/index.src.html). tools/bundle.py setzt die Schriften und die Module aus
+  unisono-desktop (src/unisono/*.js, Stand siehe src/unisono/SOURCE) ein und schreibt index.html und
+  index-v<Version>.html. Die Anbieter-Aufrufe, Stile, Ersetzungen, der Schlüssel-Tresor und das Archivformat sind
+  damit dieselben wie in Unisono; hier steht nur, was der R1 anders macht.
+
+  Bedienung: Seitentaste kurz = Aufnahme starten/stoppen (in Listen: Auswahl ausführen), lang = während der Aufnahme
+  ein Merker, sonst Einstellungen bzw. zurück. Scrollrad = scrollen bzw. Auswahl. Alles auch per Touch.
+-->
+<style>
+/*FONTS*/
+/* Unisono-Tokens (unisono-desktop/css/tokens.css, diktat-design.md §2) */
+:root {
+  --surface-canvas: #F4F1EC; --surface-raised: #FFFFFF; --surface-sunken: #ECE7E0;
+  --text-primary: #1F1C1A; --text-secondary: #5E5852; --text-tertiary: #6F6962;
+  --border-subtle: rgba(31,28,26,.08); --border-strong: rgba(31,28,26,.16);
+  --action-primary: #1F1C1A; --action-on-primary: #F4F1EC;
+  --elev-1: inset 0 0 0 .5px rgba(31,28,26,.08), 0 1px 2px rgba(31,28,26,.04);
+  --font-display: "Manrope", system-ui, sans-serif; --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --radius-md: 10px; --radius-lg: 16px; --radius-pill: 999px;
+  --ease-out: cubic-bezier(.22,.61,.36,1);
+}
+[data-theme="dark"] {
+  --surface-canvas: #121110; --surface-raised: #1B1A18; --surface-sunken: #2A2825;
+  --text-primary: #F2EEE8; --text-secondary: #A9A29A; --text-tertiary: #857E77;
+  --border-subtle: rgba(242,238,232,.08); --border-strong: rgba(242,238,232,.16);
+  --action-primary: #F2EEE8; --action-on-primary: #121110;
+  --elev-1: inset 0 0 0 .5px rgba(242,238,232,.08);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: var(--surface-canvas); color: var(--text-primary);
+  font: 400 13px/18px var(--font-display); letter-spacing: .01em; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+input { font: 400 14px/20px var(--font-display); color: var(--text-primary); background: var(--surface-sunken); border: 0;
+  border-radius: var(--radius-md); height: 40px; padding: 0 10px; width: 100%; outline: none; user-select: text; -webkit-user-select: text; }
+input:focus { background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.mono { font-family: var(--font-mono); }
+
+/* Bildschirme füllen die WebView (240 breit, bis 282 hoch). Gerätetest 0.1.0: die Seite beginnt unter der Systemleiste,
+   0 px ist sichtbar. Die Höhe folgt deshalb 100vh statt fester 282 px. */
+.screen { position: absolute; inset: 0; display: none; flex-direction: column; }
+.screen.vis { display: flex; }
+.head { height: 30px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+.wordmark { font: 400 17px/20px var(--font-display); letter-spacing: .01em; }   /* „diktat“, klein geschrieben */
+.head { gap: 8px; }
+.head .meta { color: var(--text-tertiary); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.title { font: 300 22px/26px var(--font-display); letter-spacing: -.02em; }
+.label { font: 700 10px/14px var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--text-tertiary); }
+.body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 12px; scrollbar-width: none; }
+.body::-webkit-scrollbar { display: none; }
+.foot { flex: none; display: flex; gap: 6px; padding: 6px 10px 8px; }
+
+/* Knöpfe: Aktionen in Tinte, nie farbig (DESIGN.md Regel 2) */
+.btn { flex: 1; min-height: 44px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--border-strong);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  font: 700 10px/12px var(--font-display); letter-spacing: .06em; text-transform: uppercase; }
+.btn svg { width: 18px; height: 18px; }
+.btn.primary { background: var(--action-primary); color: var(--action-on-primary); box-shadow: none; border-radius: var(--radius-pill); font-size: 12px; }
+.btn:active { opacity: .7; }
+svg.ic { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Start und Aufnahme */
+.center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#orb { width: 150px; height: 150px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+#timer { font: 400 28px/34px var(--font-mono); margin-top: 2px; }
+/* Während der Aufnahme: kleinere Kugel, Merker und Stopp statt Verlauf und Einstellungen */
+#s-home .rec-only, #s-home.rec .idle-only, #s-home.rec .chips { display: none; }
+#s-home.rec .rec-only { display: flex; }
+#s-home.rec #orb { width: 116px; height: 116px; }
+#s-home.rec #orb canvas { width: 104px !important; height: 104px !important; }
+.line { color: var(--text-secondary); font-size: 12px; line-height: 16px; text-align: center; min-height: 16px; padding: 0 10px; }
+.chips { display: flex; justify-content: center; gap: 10px; color: var(--text-tertiary); font-size: 11px; margin-top: 4px; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: 0; background: var(--pk, var(--text-tertiary)); }
+
+/* Ergebnis */
+.seg { display: flex; background: var(--surface-sunken); border-radius: var(--radius-pill); padding: 2px; margin: 0 12px 6px; }
+.seg button { flex: 1; height: 30px; border-radius: var(--radius-pill); font: 700 10px/12px var(--font-display); letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.seg button.on { background: var(--surface-raised); color: var(--text-primary); box-shadow: var(--elev-1); }
+#resText { font: 400 15px/22px var(--font-display); white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; padding-bottom: 8px; }
+#resText .spk { font: 400 10px/14px var(--font-mono); color: var(--text-tertiary); display: block; margin-top: 8px; }
+.status { color: var(--text-tertiary); font-size: 11px; padding: 0 12px 2px; min-height: 15px; }
+
+/* Listen (Verlauf, Einstellungen): Auswahl mit dem Scrollrad = Rahmen in Tinte */
+.item { border-radius: var(--radius-md); padding: 7px 10px; margin-bottom: 4px; background: var(--surface-raised); box-shadow: var(--elev-1); min-height: 44px; }
+.item.sel { box-shadow: inset 0 0 0 1.5px var(--text-primary); }
+.item .k { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--text-tertiary); white-space: nowrap; }
+.item .k span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.item .v { font-size: 13px; line-height: 17px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.item.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.item.row .v { -webkit-line-clamp: 1; text-align: right; color: var(--text-secondary); font-size: 12px; }
+.item.row .n { font-size: 13px; white-space: nowrap; }
+.group { margin: 10px 2px 4px; }
+.empty { color: var(--text-tertiary); text-align: center; padding: 30px 10px; }
+.form label { display: block; margin: 8px 0 4px; }
+.note { color: var(--text-secondary); font-size: 12px; line-height: 16px; margin: 6px 0; }
+
+/* QR-Scanner */
+#scan { position: absolute; inset: 0; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 5; }
+#scan.vis { display: flex; }
+#scan video { width: 216px; height: 162px; object-fit: cover; border-radius: var(--radius-md); background: #111; }
+#scanMsg { color: #A9A29A; font-size: 12px; margin: 8px 12px; text-align: center; }
+#toast { position: absolute; left: 10px; right: 10px; bottom: 58px; background: var(--action-primary); color: var(--action-on-primary);
+  border-radius: var(--radius-md); padding: 8px 10px; font-size: 12px; line-height: 16px; opacity: 0; transform: translateY(6px);
+  transition: opacity .2s var(--ease-out), transform .2s var(--ease-out); pointer-events: none; z-index: 6; }
+#toast.on { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<!-- Start -->
+<section class="screen vis" id="s-home">
+  <div class="head"><span class="wordmark">diktat</span><span class="meta" id="homeMeta"></span></div>
+  <div class="center">
+    <button id="orb" aria-label="Aufnahme starten"></button>
+    <div id="timer" style="display:none">0:00</div>
+    <div class="line" id="homeLine">Seitentaste kurz drücken</div>
+    <div class="chips" id="homeChips"></div>
+  </div>
+  <div class="foot rec-only">
+    <button class="btn" id="recMark" aria-label="Merker setzen"><svg class="ic" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Merker</button>
+    <button class="btn primary" id="recStop" aria-label="Aufnahme beenden"><svg class="ic" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stopp</button>
+  </div>
+  <div class="foot idle-only">
+    <button class="btn" id="toHistory" aria-label="Verlauf"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span id="histCount">Verlauf</span></button>
+    <button class="btn" id="toSettings" aria-label="Einstellungen"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Einstellungen</button>
+  </div>
+</section>
+
+<!-- Ergebnis -->
+<section class="screen" id="s-result">
+  <div class="head"><span class="title" id="resTitle">Notiz</span><span class="meta mono" id="resMeta"></span></div>
+  <div class="seg" id="resSeg"><button data-v="text" class="on">Aufgeräumt</button><button data-v="raw">Roh</button></div>
+  <div class="body" id="resBody"><div id="resText"></div></div>
+  <div class="status" id="resStatus"></div>
+  <div class="foot">
+    <button class="btn" id="resCopy"><svg class="ic" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Kopieren</button>
+    <button class="btn" id="resNew"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Neu</button>
+    <button class="btn" id="resMore"><svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>Mehr</button>
+  </div>
+</section>
+
+<!-- Listen: Verlauf, Einstellungen, Auswahl, Mehr -->
+<section class="screen" id="s-list">
+  <div class="head"><span class="title" id="listTitle"></span><span class="meta" id="listMeta"></span></div>
+  <div class="body" id="listBody"></div>
+</section>
+
+<!-- Formular: Anmelden, Sync-Passwort, Key eintippen -->
+<section class="screen" id="s-form">
+  <div class="head"><span class="title" id="formTitle"></span></div>
+  <div class="body form" id="formBody"></div>
+  <div class="foot"><button class="btn" id="formBack">Zurück</button><button class="btn primary" id="formOk">OK</button></div>
+</section>
+
+<div id="scan"><video id="video" playsinline muted></video><div id="scanMsg">QR-Code vor die Kamera halten</div>
+  <button class="btn" id="scanClose" style="flex:none;width:216px;color:#F2EEE8;box-shadow:inset 0 0 0 1px rgba(242,238,232,.3)">Schließen</button></div>
+<div id="toast"></div>
+
+/*UNISONO*/
+<script>
+'use strict';
+const APP_VERSION = '0.1.0';
+const S = window.Unisono;
+const core = S.dictationCore;
+const IS_R1 = typeof PluginMessageHandler !== 'undefined';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const fmtDur = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600); return (h ? h + ':' + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + pad(s % 60); };
+const fmtWhen = (t) => { const d = new Date(t), n = new Date(); const hm = pad(d.getHours()) + ':' + pad(d.getMinutes()); return d.toDateString() === n.toDateString() ? hm : pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '. ' + hm; };
+const iso = (t) => new Date(t == null ? Date.now() : t).toISOString();
+const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+// ─────────────────────────── Feste Werte ───────────────────────────
+const CHUNK_MS = 10000;            // MediaRecorder liefert alle 10 s ein Stück → IndexedDB (nichts geht verloren)
+const KEEP_RECORDINGS = 10;        // Audio der letzten 10 Aufnahmen bleibt auf dem R1
+const TALK_FROM_MS = 3 * 60000;    // „Automatisch“: ab 3 Minuten ein Gespräch (mit Sprechern), sonst eine Notiz
+const MIN_MS = 1000;               // kürzer = „Aufnahme zu kurz“
+const MAX_TERMS_FOR_CLEANUP = 150;
+// Fachbegriffe aus dem Bauwesen: gehen immer an die KI beim Aufräumen (nicht an die Spracherkennung, kein Aufpreis).
+const BAU_TERMS = ['VOB', 'VOB/B', 'VOB/A', 'HOAI', 'Aufmaß', 'Nachtrag', 'Nachtragsangebot', 'Leistungsverzeichnis', 'LV', 'Abnahme',
+  'Abschlagsrechnung', 'Schlussrechnung', 'Bauzeitenplan', 'Bautagebuch', 'Mängelanzeige', 'Behinderungsanzeige', 'Bedenkenanzeige',
+  'Stundenlohnarbeiten', 'Einheitspreis', 'Pauschalpreis', 'Gewerk', 'Rohbau', 'TGA', 'Brandschutz', 'Baustelleneinrichtung'];
+// Konto: dasselbe Supabase-Projekt wie Unisono Web und diktat (unisono-desktop/js/cloud-config.js, öffentlich).
+const CLOUD = { url: 'https://bmjqvayuezbabuqzcnwn.supabase.co', key: 'sb_publishable_Fhu-ZmklA7P4Up8c0QX-SQ_4j6bhudx' };
+// Anbieter, die auf dem R1 nicht gehen (eigener Rechner) – nur mit eingetragener Adresse aus dem QR-Code.
+const LOCAL_ONLY = ['ollama', 'custom'];
+
+// ─────────────────────────── Speicher ───────────────────────────
+// creationStorage (Base64, UTF-8-sicher) mit localStorage als Ersatz am Desktop. Das SDK kommt manchmal erst nach
+// dem Start (docs/r1-creations.md §11b): bis zu 3 s darauf warten.
+const enc = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+const dec = (s) => JSON.parse(decodeURIComponent(escape(atob(s))));
+const Store = {
+  ready: null,
+  init() {
+    return this.ready || (this.ready = new Promise((res) => {
+      const t0 = Date.now();
+      (function wait() { if (window.creationStorage || Date.now() - t0 > 3000) res(!!window.creationStorage); else setTimeout(wait, 100); })();
+    }));
+  },
+  async get(kind, k, fallback) {
+    try {
+      const raw = window.creationStorage ? await window.creationStorage[kind].getItem(k) : localStorage.getItem('diktat_r1_' + k);
+      return raw ? dec(raw) : fallback;
+    } catch (e) { return fallback; }
+  },
+  async set(kind, k, v) {
+    try {
+      if (window.creationStorage) await window.creationStorage[kind].setItem(k, enc(v));
+      else localStorage.setItem('diktat_r1_' + k, enc(v));
+    } catch (e) {}
+  }
+};
+
+// IndexedDB (je Herkunft, bleibt auch nach einem Update der Creation): Aufnahmen, Audio-Stücke, Tresor-Schlüssel.
+const DB = (() => {
+  let p = null;
+  function open() {
+    return p || (p = new Promise((res, rej) => {
+      const r = indexedDB.open('diktat-r1', 1);
+      r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('recs', { keyPath: 'id' }); d.createObjectStore('chunks', { keyPath: ['rid', 'idx'] }); d.createObjectStore('meta'); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+  }
+  async function run(store, mode, fn) {
+    const d = await open();
+    return new Promise((res, rej) => {
+      const t = d.transaction(store, mode); const q = fn(t.objectStore(store)); let out;
+      if (q) q.onsuccess = () => { out = q.result; };
+      t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  }
+  const range = (rid) => IDBKeyRange.bound([rid, 0], [rid, Number.MAX_SAFE_INTEGER]);
+  return {
+    put: (s, v, k) => run(s, 'readwrite', (o) => o.put(v, k)),
+    get: (s, k) => run(s, 'readonly', (o) => o.get(k)),
+    all: (s) => run(s, 'readonly', (o) => o.getAll()),
+    chunks: (rid) => run('chunks', 'readonly', (o) => o.getAll(range(rid))),
+    dropAudio: (rid) => run('chunks', 'readwrite', (o) => o.delete(range(rid))),
+    drop: async (rid) => { await run('chunks', 'readwrite', (o) => o.delete(range(rid))); await run('recs', 'readwrite', (o) => o.delete(rid)); }
+  };
+})();
+
+// Einstellungen (nicht geheim), Geheimnisse (Keys, Anmeldung) und Glossar
+let cfg = { engine: '', model: '', llm: '', llmModel: '', style: 'cleanup', kind: 'auto', lang: 'de', theme: 'dark' };
+let sec = { keys: {}, settings: {}, session: null };
+let glo = { terms: [], rules: [], from: '' };
+const saveCfg = () => Store.set('plain', 'cfg', cfg);
+const saveSec = () => Store.set('secure', 'sec', sec);
+const saveGlo = () => Store.set('plain', 'glo', glo);
+
+// ─────────────────────────── Anbieter (aus Unisono) ───────────────────────────
+const keyIdOf = (id) => (S.apis[id] && S.apis[id].keyId) || id;
+function hasKey(id, list) {
+  const meta = (list || S.apis)[id];
+  if (!meta) return false;
+  const missing = (meta.settings || []).find((f) => f.required && !S.providerSettings.get(id, f.field));
+  if (missing) return false;
+  if (LOCAL_ONLY.includes(id) && !S.providerSettings.get(id, 'baseUrl')) return false;
+  return !!sec.keys[keyIdOf(id)] || !!meta.keyOptional;
+}
+const getKey = (id) => sec.keys[keyIdOf(id)] || '';
+const engines = () => Object.keys(S.apis).filter((id) => hasKey(id));
+const llms = () => Object.keys(S.llms).filter((id) => hasKey(id, S.llms));
+const modelsOf = (id) => ((S.apis[id] && S.apis[id].models) || []).map((m) => (typeof m === 'string' ? { id: m, name: m } : m));
+const llmModelsOf = (id) => (S.llms[id] ? S.llms[id].models.slice() : []);
+const shortLabel = (label) => String(label || '').replace(/\s*\(.*\)$/, '');
+function engineLabel(id) { return S.apis[id] ? shortLabel(S.apis[id].label) : 'keine'; }
+function llmLabel(id) { return S.llms[id] ? shortLabel(S.llms[id].label) : 'aus'; }
+// Farbpunkt je Anbieter (nur Anbieter tragen Farbe, DESIGN.md): diktat-design.md §2, sonst gedeckt neutral.
+const PROVIDER_DOT = { elevenlabs: '#D69A4E', anthropic: '#C07A7A', gladia: '#7664C0', assembly: '#6170B2', mistral: '#D9833F' };
+
+// Gewählte Anbieter prüfen: fehlt der Key, den ersten mit Key nehmen (ElevenLabs bzw. Anthropic zuerst, wie Unisono).
+function fixChoices() {
+  const e = engines();
+  if (!e.includes(cfg.engine)) cfg.engine = ['elevenlabs'].concat(e).find((id) => e.includes(id)) || '';
+  const ms = modelsOf(cfg.engine).map((m) => m.id);
+  if (cfg.engine && !ms.includes(cfg.model)) cfg.model = ms[0] || '';
+  const l = llms();
+  if (cfg.llm && cfg.llm !== 'none' && !l.includes(cfg.llm)) cfg.llm = '';
+  if (!cfg.llm) cfg.llm = ['anthropic'].concat(l).find((id) => l.includes(id)) || '';   // 'none' = vom Nutzer ausgeschaltet
+  if (cfg.llm && cfg.llm !== 'none') {
+    const lm = llmModelsOf(cfg.llm);
+    if (!cfg.llmModel || (lm.length && !lm.includes(cfg.llmModel) && S.llms[cfg.llm].defaultModel !== cfg.llmModel)) cfg.llmModel = S.llms[cfg.llm].defaultModel || lm[0] || '';
+  }
+}
+
+// Fachbegriffe für die Spracherkennung nach den Grenzen des Modells (wie unisono-desktop/js/vocabulary.js prepare)
+function vocabularyFor(api, model) {
+  const sup = api.vocabularySupport && api.vocabularySupport(model);
+  if (!sup || !glo.terms.length) return [];
+  let list = glo.terms.filter((t) => !(sup.maxChars && t.length > sup.maxChars) && !(sup.maxWords && t.split(' ').length > sup.maxWords));
+  if (sup.maxTerms) list = list.slice(0, sup.maxTerms);
+  return list;
+}
+function parseTerms(text) {
+  const seen = new Set(), out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const t = line.trim().replace(/\s+/g, ' ');
+    if (!t || t.startsWith('#')) continue;
+    const k = t.toLocaleLowerCase('de'); if (seen.has(k)) continue; seen.add(k); out.push(t);
+  }
+  return out;
+}
+
+// Fehlermeldungen: Ursache und nächster Schritt (DESIGN.md „Texte“)
+function explain(err) {
+  if (!err) return 'Unbekannter Fehler.';
+  if (err.name === 'AbortError') return 'Abgebrochen.';
+  if (err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/.test(err.message)) {
+    return navigator.onLine === false ? 'Kein Netz. Die Aufnahme wartet und wird später verarbeitet.' : 'Keine Verbindung zum Anbieter. Netz prüfen und nochmal versuchen.';
+  }
+  const m = String(err.message || err);
+  if (/HTTP 401|HTTP 403/.test(m)) return m.split(':')[0] + ': Key ungültig oder ohne Berechtigung (' + (m.match(/HTTP \d+/) || [''])[0] + ').';
+  if (/HTTP 429/.test(m)) return m.split(':')[0] + ': zu viele Anfragen oder Guthaben leer (429).';
+  return m.length > 160 ? m.slice(0, 157) + ' …' : m;
+}
+const isNetwork = (err) => err && err.name !== 'AbortError' && (err instanceof TypeError || /Failed to fetch|NetworkError/.test(err.message));
+
+// ─────────────────────────── Welle (unisono-desktop/js/orbs.js, createWave) ───────────────────────────
+const Wave = (() => {
+  const TAU = Math.PI * 2;
+  const G = { C: 24, R: 20.6, W_FRONT: 2.8, W_BACK: 1.3, A: 19, K: 3, TILT: 22, PHASE: 180, SAMPLES: 180, LOOP_MS: 6000 };
+  const rad = (d) => d * Math.PI / 180;
+  function project(lon, lat) {
+    const lo = rad(lon), la = rad(lat), t = rad(G.TILT);
+    const x = Math.cos(la) * Math.sin(lo), y = Math.sin(la), z = Math.cos(la) * Math.cos(lo);
+    return { x: G.C + G.R * x, y: G.C - G.R * (y * Math.cos(t) - z * Math.sin(t)), z: y * Math.sin(t) + z * Math.cos(t) };
+  }
+  const latStatic = (lon) => G.A * Math.sin(rad(G.K * lon + G.PHASE));
+  function latD(lon, tt) {   // Animation D: Drehen plus gegenläufige Amplitude
+    const off = 120 * tt, c = 0.5 - 0.5 * Math.cos(TAU * 2 * tt);
+    let w = (Math.cos(rad(lon)) + 1) / 2; w = w * w * (3 - 2 * w);
+    const cc = w * c + (1 - w) * (1 - c);
+    return G.A * (1 - 0.35 * cc) * Math.sin(rad(G.K * (lon + off) + G.PHASE));
+  }
+  function widthForDepth(z) { let t = Math.min(1, Math.max(0, (z + 1) / 2)); t = t * t * (3 - 2 * t); return G.W_BACK + (G.W_FRONT - G.W_BACK) * t; }
+  function create(size) {
+    const canvas = document.createElement('canvas'); const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = canvas.height = Math.round(size * dpr); canvas.style.cssText = 'width:' + size + 'px;height:' + size + 'px';
+    const ctx = canvas.getContext('2d');
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let ink = '#F2EEE8', mode = 'idle', turning = 0, breathing = 0, loopPos = 0, breathPhase = 0, level = 0, target = 0, frame = 0, last = 0;
+    const BODY = size * 0.74;
+    const approach = (v, t, s) => v < t ? Math.min(t, v + s) : v > t ? Math.max(t, v - s) : v;
+    function render(now) {
+      const dt = last ? Math.min((now - last) / 1000, 0.064) : 0; last = now;
+      const tT = !still && mode !== 'idle' ? 1 : 0, bT = !still && mode === 'recording' ? 1 : 0;
+      turning = approach(turning, tT, dt / 0.45); breathing = approach(breathing, bT, dt / 0.45);
+      if (turning > 0) loopPos = (loopPos + dt * 1000 / G.LOOP_MS) % 1;
+      if (breathing > 0) breathPhase = (breathPhase + dt / 2.6) % 1;
+      level += (target - level) * 0.25;
+      const unit = BODY / (2 * G.R) * (1 + breathing * (0.06 + 0.09 * level) * Math.sin(TAU * breathPhase)) * dpr;
+      const cx = canvas.width / 2, cy = canvas.height / 2;
+      ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.lineCap = 'round'; ctx.strokeStyle = ink;
+      let prev = null;
+      for (let i = 0; i <= G.SAMPLES; i++) {
+        const lon = -180 + 360 * i / G.SAMPLES;
+        const lat = turning <= 0 ? latStatic(lon) : latStatic(lon) * (1 - turning) + latD(lon, loopPos) * turning;
+        const p = project(lon, lat);
+        if (prev) {
+          ctx.lineWidth = widthForDepth((prev.z + p.z) / 2) * unit * 0.86;
+          ctx.beginPath(); ctx.moveTo(cx + (prev.x - G.C) * unit, cy + (prev.y - G.C) * unit); ctx.lineTo(cx + (p.x - G.C) * unit, cy + (p.y - G.C) * unit); ctx.stroke();
+        }
+        prev = p;
+      }
+      ctx.lineWidth = G.W_FRONT * unit * 0.86; ctx.beginPath(); ctx.arc(cx, cy, G.R * unit, 0, TAU); ctx.stroke();
+      return !still && (mode !== 'idle' || turning > 0 || breathing > 0 || level > 0.01);
+    }
+    function step(now) { frame = 0; if (render(now)) frame = requestAnimationFrame(step); }
+    function kick() { last = 0; if (!frame) frame = requestAnimationFrame(step); }
+    render(performance.now());
+    return { el: canvas, setPhase(m) { mode = m; if (m === 'idle') target = 0; kick(); }, setLevel(v) { target = Math.max(0, Math.min(1, v)); }, setInk(c) { ink = c; kick(); } };
+  }
+  return { create };
+})();
+const wave = Wave.create(132);
+$('orb').appendChild(wave.el);
+
+// ─────────────────────────── Navigation ───────────────────────────
+let screen = 'home';
+let list = null;            // aktuelle Liste: { title, items: [{ html, run }], sel, back }
+let current = null;         // geöffnete Aufnahme (Ergebnis)
+function show(name) {
+  screen = name;
+  for (const s of document.querySelectorAll('.screen')) s.classList.toggle('vis', s.id === 's-' + name);
+  if (name === 'home') renderHome();
+}
+let toastTimer = 0;
+function toast(text, ms) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 2600); }
+
+// Liste mit Auswahl: Scrollrad bewegt die Auswahl, Seitentaste oder Antippen führt sie aus, lang drücken = zurück.
+function openList(def) {
+  list = Object.assign({ sel: 0, meta: '' }, def);
+  $('listTitle').textContent = list.title; $('listMeta').textContent = list.meta;
+  renderList(); show('list');
+}
+function renderList() {
+  const body = $('listBody');
+  body.innerHTML = list.items.length ? list.items.map((it, i) => it.group
+    ? '<div class="label group">' + esc(it.group) + '</div>'
+    : '<div class="item' + (it.row ? ' row' : '') + (i === list.sel ? ' sel' : '') + '" data-i="' + i + '">' + it.html + '</div>').join('')
+    : '<div class="empty">' + esc(list.empty || 'Nichts da.') + '</div>';
+  const el = body.querySelector('.sel');
+  if (el) { const top = el.offsetTop - body.offsetTop; if (top < body.scrollTop || top + el.offsetHeight > body.scrollTop + body.clientHeight) body.scrollTop = top - 30; }
+}
+function moveList(dir) {
+  if (!list.items.length) return;
+  let i = list.sel;
+  do { i += dir; } while (list.items[i] && list.items[i].group);
+  if (i >= 0 && i < list.items.length) { list.sel = i; renderList(); }
+}
+function runList(i) { const it = list.items[i == null ? list.sel : i]; if (it && it.run) { list.sel = i == null ? list.sel : i; it.run(); } }
+$('listBody').addEventListener('click', (e) => { const el = e.target.closest('.item'); if (el) runList(+el.dataset.i); });
+const row = (name, value, attrs) => ({ row: true, html: '<span class="n">' + esc(name) + '</span><span class="v">' + (value || '') + '</span>', ...attrs });
+
+// ─────────────────────────── Aufnahme ───────────────────────────
+// Ein Segment = ein MediaRecorder. Stoppt der R1 das Mikrofon (Bildschirm aus, Hintergrund), nimmt beim Zurückkommen
+// ein neues Segment auf; die Zeit dazwischen ist als Lücke vermerkt. Stücke alle 10 s in IndexedDB.
+const MIME = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
+const R = { on: false, stream: null, rec: null, cur: null, idx: 0, tick: 0, ctx: null, analyser: null, saving: Promise.resolve() };
+const saveRec = (rec) => { R.saving = R.saving.then(() => DB.put('recs', rec)).catch(() => {}); return R.saving; };
+
+async function startRecording() {
+  if (R.on || R.starting) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') return toast('Dieses Gerät erlaubt keine Aufnahme (Mikrofon-API fehlt).');
+  R.starting = true;   // getUserMedia kann dauern: ein zweiter Druck startet nicht noch eine Aufnahme
+  try { R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { R.starting = false; return toast(e.name === 'NotAllowedError' ? 'Mikrofon nicht erlaubt.' : 'Mikrofon: ' + (e.name || 'Fehler')); }
+  const now = Date.now();
+  R.cur = { id: uid('r'), start: now, stop: 0, segs: [], markers: [], bytes: 0, status: 'rec', kind: '', result: null, view: 'text', sync: 'local' };
+  R.idx = 0; R.on = true; R.starting = false;
+  startSegment();
+  R.tick = setInterval(renderRecording, 500);
+  setupLevel();
+  wave.setPhase('recording');
+  show('home'); renderRecording();
+  await pruneRecordings();
+}
+function startSegment() {
+  const mime = MIME.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  const rec = new MediaRecorder(R.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {});
+  const seg = R.cur.segs.length;
+  R.rec = rec;
+  R.cur.segs.push({ n: seg, start: Date.now(), last: Date.now(), mime: rec.mimeType || mime || 'audio/webm' });
+  rec.ondataavailable = (ev) => {
+    if (!ev.data || !ev.data.size || !R.cur) return;
+    const r = R.cur; r.segs[seg].last = Date.now(); r.bytes += ev.data.size;
+    const c = { rid: r.id, idx: R.idx++, seg: seg, blob: ev.data };
+    R.saving = R.saving.then(() => DB.put('chunks', c)).then(() => DB.put('recs', r)).catch(() => {});
+  };
+  rec.start(CHUNK_MS);
+  saveRec(R.cur);
+}
+// Zurück im Vordergrund: läuft Mikrofon und Recorder noch? Sonst neues Segment.
+async function resumeIfNeeded() {
+  if (!R.on) return;
+  const tr = R.stream && R.stream.getAudioTracks()[0];
+  try {
+    if (!tr || tr.readyState === 'ended') { R.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); startSegment(); }
+    else if (R.rec.state === 'inactive') startSegment();
+  } catch (e) { toast('Mikrofon nach dem Einschalten: ' + (e.name || 'Fehler')); }
+}
+async function stopRecording() {
+  if (!R.on) return;
+  R.on = false; clearInterval(R.tick);
+  const rec = R.rec;
+  await new Promise((res) => { if (rec.state === 'inactive') return res(); rec.addEventListener('stop', () => setTimeout(res, 60), { once: true }); try { rec.stop(); } catch (e) { res(); } });
+  R.stream.getTracks().forEach((t) => t.stop());
+  if (R.ctx) { try { R.ctx.close(); } catch (e) {} R.ctx = null; }
+  const r = R.cur; R.cur = null;
+  r.stop = Date.now(); r.status = 'queued';
+  await saveRec(r);
+  $('timer').style.display = 'none'; $('s-home').classList.remove('rec');
+  wave.setPhase(busy ? 'working' : 'idle');
+  if (busy) { say('Wartet, bis die vorige Aufnahme fertig ist …'); return; }
+  process(r, { fg: true });
+}
+function setupLevel() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    R.ctx = new AC(); const src = R.ctx.createMediaStreamSource(R.stream);
+    R.analyser = R.ctx.createAnalyser(); R.analyser.fftSize = 512; src.connect(R.analyser);
+    const buf = new Float32Array(R.analyser.fftSize);
+    (function loop() {
+      if (!R.on || !R.ctx) return;
+      R.analyser.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+      wave.setLevel(Math.min(1, Math.sqrt(s / buf.length) * 6)); requestAnimationFrame(loop);
+    })();
+  } catch (e) {}
+}
+function addMarker() {
+  if (!R.on) return;
+  R.cur.markers.push(Date.now() - R.cur.start); saveRec(R.cur);
+  toast('Merker bei ' + fmtDur(R.cur.markers[R.cur.markers.length - 1]), 1500);
+}
+function renderRecording() {
+  if (!R.cur) return;
+  const ms = Date.now() - R.cur.start;
+  $('s-home').classList.add('rec'); $('timer').style.display = ''; $('timer').textContent = fmtDur(ms);
+  const kind = cfg.kind === 'auto' ? (ms >= TALK_FROM_MS ? 'Gespräch' : 'Notiz') : cfg.kind === 'talk' ? 'Gespräch' : 'Notiz';
+  $('homeLine').textContent = kind + (R.cur.markers.length ? ' · ' + R.cur.markers.length + ' Merker' : '') + ' · kurz drücken = Stopp';
+}
+// Nur die letzten 10 Aufnahmen behalten (Audio und Eintrag); laufende und wartende bleiben.
+async function pruneRecordings() {
+  const all = (await DB.all('recs')).sort((a, b) => b.start - a.start);
+  for (const r of all.slice(KEEP_RECORDINGS)) if (!['rec', 'queued', 'working'].includes(r.status)) await DB.drop(r.id);
+}
+
+// ─────────────────────────── Verarbeiten ───────────────────────────
+let busy = false;         // eine Aufnahme wird gerade verarbeitet
+let abort = null;
+function kindOf(r) {
+  if (r.kind) return r.kind;
+  const ms = (r.stop || Date.now()) - r.start;
+  return cfg.kind === 'auto' ? (ms >= TALK_FROM_MS ? 'talk' : 'note') : cfg.kind;
+}
+function say(text) { if (!R.on) $('homeLine').textContent = text; }   // während einer neuen Aufnahme zeigt die Startseite den Timer
+
+async function process(r, opts) {
+  opts = opts || {};
+  if (busy) return;
+  busy = true; abort = new AbortController();
+  // fg: direkt nach dem Stoppen oder „Nochmal“ – dann Startseite mit Fortschritt; sonst still im Hintergrund.
+  if (!R.on) wave.setPhase('working');
+  if (opts.fg && !R.on) show('home');
+  const dur = (r.stop || Date.now()) - r.start;
+  r.kind = opts.kind || r.kind || kindOf(r);
+  if (opts.kind && r.accountId && r.result && (r.kind === 'talk') !== !!r.result.segments) r.accountId = '';   // andere Art = neuer Eintrag im Konto
+  try {
+    if (dur < MIN_MS) throw Object.assign(new Error('Aufnahme zu kurz (unter 1 s).'), { final: true });
+    fixChoices();
+    if (!cfg.engine) throw Object.assign(new Error('Kein Key für eine Spracherkennung. Einstellungen › Keys.'), { final: true });
+    if (navigator.onLine === false) throw new TypeError('Failed to fetch');
+    r.status = 'working'; r.error = ''; await saveRec(r);
+    const api = S.apis[cfg.engine];
+    const chunks = await DB.chunks(r.id);
+    if (!chunks.length) throw Object.assign(new Error('Kein Audio gespeichert.'), { final: true });
+    const talk = r.kind === 'talk';
+    const diarize = talk && S.canDiarize(cfg.engine, cfg.model);
+    // Jedes Segment ist eine eigene Datei; Zeiten werden auf den Aufnahmebeginn verschoben.
+    const segments = [];
+    for (const seg of r.segs) {
+      const parts = chunks.filter((c) => c.seg === seg.n).map((c) => c.blob);
+      if (!parts.length) continue;
+      const ext = /mp4/.test(seg.mime) ? 'm4a' : /ogg/.test(seg.mime) ? 'ogg' : 'webm';
+      const file = new File(parts, 'diktat-r1.' + ext, { type: seg.mime.split(';')[0] });
+      const lim = api.limits ? api.limits(cfg.model) : {};
+      if (lim.maxBytes && file.size > lim.maxBytes) throw Object.assign(new Error(engineLabel(cfg.engine) + ' nimmt höchstens ' + Math.round(lim.maxBytes / 1048576) + ' MB an. Anderen Anbieter wählen.'), { final: true });
+      say('Transkribiere mit ' + engineLabel(cfg.engine) + (r.segs.length > 1 ? ' (' + (seg.n + 1) + '/' + r.segs.length + ')' : '') + ' …');
+      const res = await transcribeWithRetry(api, file, {
+        key: getKey(cfg.engine), model: cfg.model, language: cfg.lang, diarize, speakers: null,
+        vocabulary: vocabularyFor(api, cfg.model), signal: abort.signal,
+        onStage: (stage) => { if (stage === 'process') say(engineLabel(cfg.engine) + ' verarbeitet …'); },
+        onUpload: (f) => say('Lade hoch … ' + Math.round(f * 100) + ' %')
+      });
+      const off = (seg.start - r.start) / 1000;
+      for (const s of res.segments || []) segments.push(Object.assign({}, s, { start: (+s.start || 0) + off, end: (+s.end || 0) + off }));
+    }
+    const source = core.joinSegments(segments);
+    if (!source) throw Object.assign(new Error('Es wurde nichts erkannt. Lauter oder näher am Mikrofon sprechen.'), { final: true });
+    r.engine = cfg.engine; r.model = cfg.model;
+    if (talk) {
+      const segs = segments.map((s) => Object.assign({}, s, { text: core.applyReplacements(String(s.text || '').trim(), glo.rules) })).filter((s) => s.text);
+      const ids = [...new Set(segs.map((s) => s.speaker).filter(Boolean))];
+      r.result = { segments: segs, speakers: ids.map((id) => ({ id, name: 'Sprecher ' + id })), raw: core.applyReplacements(source, glo.rules), text: '', styleName: 'Gespräch' };
+    } else {
+      const tidied = await tidy(source, abort.signal);
+      r.result = { raw: core.applyReplacements(source, glo.rules), text: core.applyReplacements(tidied.text, glo.rules), styleId: tidied.styleId, styleName: tidied.styleName, warn: tidied.warn || '' };
+    }
+    r.status = 'done'; r.view = talk ? 'raw' : 'text'; r.sync = sec.session ? 'pending' : 'local';
+    await saveRec(r);
+    if (!R.on) wave.setPhase('idle');
+    busy = false;
+    if (R.on) toast((talk ? 'Gespräch' : 'Notiz') + ' von ' + fmtWhen(r.start) + ' ist fertig.');
+    else if (opts.fg || screen === 'home') openResult(r);
+    else toast((talk ? 'Gespräch' : 'Notiz') + ' von ' + fmtWhen(r.start) + ' ist fertig.');
+    if (r.result.warn) toast(r.result.warn, 4000);
+    if (sec.session) syncRec(r);
+  } catch (err) {
+    // Netzfehler: später automatisch nochmal (frühestens nach 1 min), sonst nur über „Nochmal verarbeiten“.
+    r.status = 'error'; r.error = explain(err); r.retry = !err.final && isNetwork(err); r.retryAt = Date.now() + 60000; await saveRec(r);
+    if (!R.on) wave.setPhase('idle');
+    busy = false;
+    if (!R.on && (opts.fg || screen === 'home')) { show('home'); say(r.error); }
+    toast(r.error, 4500);
+  }
+  abort = null;
+  if (!busy) runQueue();
+}
+// Ein Wackler wird einmal wiederholt; ein Abbruch nie (wie unisono-desktop/js/dictation.js transcribeAudio).
+async function transcribeWithRetry(api, file, options) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await api.transcribe(file, options); }
+    catch (err) { if (err.name === 'AbortError' || attempt >= 1 || /HTTP 4\d\d/.test(err.message)) throw err; await new Promise((r) => setTimeout(r, 1500)); }
+  }
+}
+// Rohtext → Stil (Aufräumen …) mit der gewählten KI. Ohne KI oder bei Fehler: Rohtext mit Hinweis.
+async function tidy(source, signal) {
+  const style = cfg.style === core.RAW_STYLE_ID ? null : core.findStyle(cfg.style, []);
+  if (!style) return { text: source, styleId: core.RAW_STYLE_ID, styleName: 'Rohtext' };
+  if (cfg.llm === 'none') return { text: source, styleId: core.RAW_STYLE_ID, styleName: 'Rohtext' };
+  if (!cfg.llm) return { text: source, styleId: core.RAW_STYLE_ID, styleName: 'Rohtext', warn: 'Kein KI-Key: Rohtext ohne Aufräumen.' };
+  say('Räume auf mit ' + llmLabel(cfg.llm) + ' …');
+  try {
+    const terms = glo.terms.concat(BAU_TERMS).slice(0, MAX_TERMS_FOR_CLEANUP);
+    const answer = await S.llmApi.chat(cfg.llm, { key: getKey(cfg.llm), model: cfg.llmModel, system: core.buildSystemPrompt(style.prompt, terms), user: core.buildUserMessage(source) });
+    if (signal && signal.aborted) throw new DOMException('Abgebrochen', 'AbortError');
+    return { text: core.cleanModelOutput(answer) || source, styleId: style.id, styleName: style.name };
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    return { text: source, styleId: core.RAW_STYLE_ID, styleName: 'Rohtext', warn: 'Aufräumen nicht möglich, Rohtext steht bereit. ' + explain(err) };
+  }
+}
+// Wartende Aufnahmen (z. B. ohne Netz aufgenommen) nacheinander verarbeiten; nur, wenn ein Netzfehler der Grund war.
+async function runQueue() {
+  if (busy || R.on || navigator.onLine === false) return;
+  const all = (await DB.all('recs')).sort((a, b) => a.start - b.start);
+  const next = all.find((r) => r.status === 'queued' || (r.status === 'error' && r.retry && Date.now() > (r.retryAt || 0)));
+  if (next) return process(next);
+  for (const r of all) if (r.status === 'done' && r.sync === 'pending' && sec.session) await syncRec(r);
+}
+
+// ─────────────────────────── Ergebnis ───────────────────────────
+function openResult(r) {
+  current = r;
+  const talk = r.kind === 'talk';
+  $('resTitle').textContent = talk ? 'Gespräch' : 'Notiz';
+  $('resMeta').textContent = fmtWhen(r.start) + ' · ' + fmtDur((r.stop || r.start) - r.start);
+  $('resSeg').style.display = talk || !r.result || r.result.styleId === core.RAW_STYLE_ID ? 'none' : '';
+  $('resSeg').firstElementChild.textContent = r.result && r.result.styleName && r.result.styleName !== 'Rohtext' ? r.result.styleName : 'Aufgeräumt';
+  renderResult(); show('result');
+  $('resBody').scrollTop = 0;
+}
+function renderResult() {
+  const r = current; if (!r) return;
+  for (const b of $('resSeg').children) b.classList.toggle('on', b.dataset.v === r.view);
+  let html;
+  if (!r.result) html = '<span style="color:var(--text-tertiary)">' + esc(r.status === 'error' ? r.error : 'Noch nicht verarbeitet.') + '</span>';
+  else if (r.kind === 'talk') {
+    let lastSpk = null;
+    html = r.result.segments.map((s) => { const head = s.speaker !== lastSpk ? '<span class="spk">' + esc(s.speaker ? 'Sprecher ' + s.speaker : '') + '  ' + fmtDur(s.start * 1000) + '</span>' : ''; lastSpk = s.speaker; return head + esc(s.text) + ' '; }).join('');
+  } else html = esc(r.view === 'raw' ? r.result.raw : r.result.text);
+  $('resText').innerHTML = html;
+  $('resStatus').textContent = syncText(r);
+}
+function syncText(r) {
+  if (r.status === 'error') return 'Fehler · ' + (r.retry ? 'wird erneut versucht' : 'Mehr › Nochmal');
+  if (r.sync === 'done') return 'Im Konto gespeichert';
+  if (r.sync === 'pending') return r.syncError ? 'Konto: ' + r.syncError : 'Wird ins Konto gespeichert …';
+  return sec.session ? 'Nur auf dem R1' : 'Nur auf dem R1 · ohne Konto';
+}
+function resultText(r) {
+  if (!r.result) return '';
+  if (r.kind === 'talk') return r.result.segments.map((s) => (s.speaker ? 'Sprecher ' + s.speaker + ': ' : '') + s.text).join('\n');
+  return r.view === 'raw' ? r.result.raw : r.result.text;
+}
+// Kopieren: Zwischenablage-API, sonst execCommand (ältere Webviews)
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try {
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px';
+    document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+  } catch (e) { return false; }
+}
+$('resSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && current) { current.view = b.dataset.v; saveRec(current); renderResult(); } });
+$('resCopy').addEventListener('click', async () => { if (current) toast(await copy(resultText(current)) ? 'Kopiert.' : 'Kopieren geht hier nicht. Im Konto liegt der Text.'); });
+$('resNew').addEventListener('click', () => startRecording());
+$('resMore').addEventListener('click', () => openMore(current));
+
+function openMore(r) {
+  if (!r) return;
+  const items = [];
+  if (r.status !== 'working') {
+    const again = (kind) => { if (busy) return toast('Verarbeite gerade eine andere Aufnahme.'); process(r, { kind, fg: true }); };
+    items.push(row('Nochmal verarbeiten', esc(engineLabel(cfg.engine)), { run: () => again(r.kind) }));
+    items.push(row(r.kind === 'talk' ? 'Als Notiz verarbeiten' : 'Als Gespräch verarbeiten', '', { run: () => again(r.kind === 'talk' ? 'note' : 'talk') }));
+  }
+  if (r.status === 'done' && sec.session && r.sync !== 'done') items.push(row('Ins Konto speichern', '', { run: async () => { await syncRec(r); openMore(r); } }));
+  items.push(row('Abspielen', '', { run: () => play(r) }));
+  items.push(row('Vom R1 löschen', r.sync === 'done' ? 'bleibt im Konto' : '', { run: async () => { await DB.drop(r.id); current = null; toast('Gelöscht.'); openHistory(); } }));
+  items.push(row('Zurück', '', { run: () => (r.result ? openResult(r) : openHistory()) }));
+  openList({ title: 'Mehr', meta: fmtWhen(r.start), items, back: () => (r.result ? openResult(r) : openHistory()) });
+}
+let player = null;
+async function play(r) {
+  if (player) { player.pause(); player = null; return toast('Gestoppt.'); }
+  const chunks = await DB.chunks(r.id); if (!chunks.length) return toast('Kein Audio mehr auf dem R1.');
+  const segs = [...new Set(chunks.map((c) => c.seg))]; let i = 0;
+  const next = () => {
+    if (i >= segs.length) { player = null; return; }
+    const seg = r.segs[segs[i]] || { mime: 'audio/webm' };
+    player = new Audio(URL.createObjectURL(new Blob(chunks.filter((c) => c.seg === segs[i++]).map((c) => c.blob), { type: seg.mime })));
+    player.onended = next; player.play().catch(() => { player = null; toast('Abspielen nicht möglich.'); });
+  };
+  next(); toast('Spielt ab. Nochmal „Abspielen“ = Stopp.');
+}
+
+// ─────────────────────────── Verlauf ───────────────────────────
+async function openHistory() {
+  const all = (await DB.all('recs')).sort((a, b) => b.start - a.start);
+  const label = { rec: 'nimmt auf', queued: 'wartet', working: 'in Arbeit', done: '', error: 'Fehler' };
+  const items = all.map((r) => ({
+    html: '<div class="k"><span class="mono">' + esc(fmtWhen(r.start)) + ' · ' + fmtDur((r.stop || Date.now()) - r.start) + '</span><span>'
+      + esc((r.kind === 'talk' ? 'Gespräch' : r.kind === 'note' ? 'Notiz' : '') + (label[r.status] ? ' · ' + label[r.status] : r.sync === 'done' ? ' · Konto' : '')) + '</span></div>'
+      + '<div class="v">' + esc(r.result ? (r.kind === 'talk' ? r.result.raw : r.result.text) : r.error || '') + '</div>',
+    run: () => (r.status === 'done' ? openResult(r) : openMore(r))
+  }));
+  openList({ title: 'Verlauf', meta: all.length + ' von ' + KEEP_RECORDINGS, items, empty: 'Noch keine Aufnahmen. Seitentaste kurz drücken.', back: () => show('home') });
+}
+
+// ─────────────────────────── Einstellungen ───────────────────────────
+function openSettings(sel) {
+  fixChoices();
+  const dot = (id) => '<i class="dot" style="--pk:' + (PROVIDER_DOT[id] || 'var(--text-tertiary)') + '"></i>';
+  const styles = [{ id: core.RAW_STYLE_ID, name: 'Rohtext' }].concat(core.allStyles([]).map((s) => ({ id: s.id, name: s.name })));
+  const cycle = (arr, cur) => arr[(Math.max(0, arr.indexOf(cur)) + 1) % arr.length];
+  const items = [
+    { group: 'Konto' },
+    sec.session ? row('Konto', esc(sec.session.user.email), { run: openAccount }) : row('Konto verbinden', 'E-Mail', { run: openLogin }),
+    row('QR aus Unisono', 'scannen', { run: openScan }),
+    row('Key eintippen', Object.keys(sec.keys).length + ' Keys', { run: () => openKeyForm() }),
+    { group: 'Spracherkennung' },
+    row('Anbieter', cfg.engine ? dot(cfg.engine) + esc(engineLabel(cfg.engine)) : 'kein Key', { run: () => { const e = engines(); if (e.length) { cfg.engine = cycle(e, cfg.engine); cfg.model = ''; fixChoices(); saveCfg(); } openSettings(list.sel); } }),
+    row('Modell', esc((modelsOf(cfg.engine).find((m) => m.id === cfg.model) || { name: cfg.model || '–' }).name), { run: () => { const m = modelsOf(cfg.engine).map((x) => x.id); if (m.length) { cfg.model = cycle(m, cfg.model); saveCfg(); } openSettings(list.sel); } }),
+    row('Sprache', { de: 'Deutsch', en: 'Englisch', auto: 'Automatisch' }[cfg.lang], { run: () => { cfg.lang = cycle(['de', 'en', 'auto'], cfg.lang); saveCfg(); openSettings(list.sel); } }),
+    row('Art', { auto: 'Automatisch', note: 'Notiz', talk: 'Gespräch' }[cfg.kind], { run: () => { cfg.kind = cycle(['auto', 'note', 'talk'], cfg.kind); saveCfg(); openSettings(list.sel); } }),
+    { group: 'Aufräumen (Notiz)' },
+    row('Stil', esc((styles.find((s) => s.id === cfg.style) || styles[1]).name), { run: () => { cfg.style = cycle(styles.map((s) => s.id), cfg.style); saveCfg(); openSettings(list.sel); } }),
+    row('KI', S.llms[cfg.llm] ? dot(cfg.llm) + esc(llmLabel(cfg.llm)) : cfg.llm === 'none' ? 'aus' : 'kein Key', { run: () => { const l = llms(); cfg.llm = cycle(['none'].concat(l), cfg.llm); cfg.llmModel = ''; fixChoices(); saveCfg(); openSettings(list.sel); } }),
+    row('KI-Modell', esc(S.llms[cfg.llm] ? cfg.llmModel : '–'), { run: () => { const m = llmModelsOf(cfg.llm); if (m.length) { cfg.llmModel = cycle(m, cfg.llmModel); saveCfg(); } openSettings(list.sel); } }),
+    row('Fachbegriffe', glo.terms.length + ' · ' + glo.rules.length + ' Regeln', { run: () => toast(glo.from ? 'Aus ' + glo.from + '. Bearbeiten in Unisono (Fachbegriffe).' : 'Kommen aus dem Konto oder dem QR-Code von Unisono.', 3500) }),
+    { group: 'Mehr' },
+    row('Darstellung', cfg.theme === 'dark' ? 'Dunkel' : 'Hell', { run: () => { cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark'; applyTheme(); saveCfg(); openSettings(list.sel); } }),
+    row('Version', 'v' + APP_VERSION + (IS_R1 ? '' : ' · Browser'), { run: () => {} }),
+    row('Zurück', '', { run: () => show('home') })
+  ];
+  openList({ title: 'Einstellungen', items, sel: sel == null ? 1 : sel, back: () => show('home') });
+}
+function applyTheme() {
+  document.documentElement.dataset.theme = cfg.theme;
+  wave.setInk(cfg.theme === 'dark' ? '#F2EEE8' : '#1F1C1A');
+}
+
+// Formular-Bildschirm
+let form = null;
+function openForm(def) {
+  form = def;
+  $('formTitle').textContent = def.title; $('formBody').innerHTML = def.html; $('formOk').textContent = def.ok || 'OK';
+  show('form');
+  const first = $('formBody').querySelector('input'); if (first) setTimeout(() => first.focus(), 50);
+}
+$('formOk').addEventListener('click', () => form && form.submit());
+$('formBack').addEventListener('click', () => form && form.back());
+$('formBody').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const ins = [...$('formBody').querySelectorAll('input')]; const i = ins.indexOf(e.target); if (i < ins.length - 1) ins[i + 1].focus(); else form.submit(); } });
+
+function openKeyForm(id) {
+  const all = Object.keys(S.apis).concat(Object.keys(S.llms)).filter((x, i, a) => a.indexOf(x) === i && !LOCAL_ONLY.includes(x) && x !== 'azure');
+  id = id || cfg.engine || 'elevenlabs';
+  const label = (S.apis[id] || S.llms[id] || {}).label || id;
+  openForm({
+    title: 'Key eintippen', ok: 'Speichern',
+    html: '<label class="label">Anbieter</label><div class="item row" id="kfProv"><span class="n">' + esc(shortLabel(label)) + '</span><span class="v">ändern ›</span></div>'
+      + '<label class="label" for="kfKey">API-Key</label><input id="kfKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(sec.keys[keyIdOf(id)] || '') + '">'
+      + '<p class="note">Bequemer: in Unisono am PC „Mit dem R1 verbinden“ und den QR-Code scannen.</p>',
+    submit: () => { const v = $('kfKey').value.trim(); if (v) sec.keys[keyIdOf(id)] = v; else delete sec.keys[keyIdOf(id)]; saveSec(); fixChoices(); saveCfg(); toast(v ? 'Key gespeichert.' : 'Key entfernt.'); openSettings(); },
+    back: () => openSettings()
+  });
+  $('kfProv').addEventListener('click', () => openKeyForm(all[(all.indexOf(id) + 1) % all.length]));
+}
+
+// ─────────────────────────── QR aus Unisono ───────────────────────────
+// Inhalt (unisono-desktop „Mit dem R1 verbinden“): {"app":"diktat-r1","v":1,"keys":{…},"set":{…},"terms":"…","rules":[…],"cfg":{…}}
+function applyPayload(text) {
+  let p;
+  try { p = JSON.parse(text); } catch (e) { return toast('Das ist kein Code aus Unisono.'); }
+  if (!p || p.app !== 'diktat-r1') return toast('Das ist kein Code aus Unisono.');
+  if (p.pair) return toast('Verbinden mit dem Konto kommt in der nächsten Version. Bis dahin: Konto › E-Mail.', 4000);
+  const keys = p.keys || {};
+  Object.keys(keys).forEach((id) => { if (typeof keys[id] === 'string' && keys[id]) sec.keys[id] = keys[id]; });
+  const set = p.set || {};
+  Object.keys(set).forEach((id) => Object.keys(set[id] || {}).forEach((f) => { S.providerSettings.set(id, f, set[id][f]); sec.settings[id] = Object.assign({}, sec.settings[id], { [f]: set[id][f] }); }));
+  if (typeof p.terms === 'string' || Array.isArray(p.rules)) {
+    glo = { terms: parseTerms(p.terms || ''), rules: core.sanitizeRules(p.rules || []), from: 'QR-Code' }; saveGlo();
+  }
+  const c = p.cfg || {};
+  ['engine', 'model', 'llm', 'llmModel', 'style'].forEach((k) => { if (typeof c[k] === 'string') cfg[k] = c[k]; });
+  saveSec(); fixChoices(); saveCfg();
+  toast(Object.keys(keys).length + ' Keys übernommen' + (glo.from === 'QR-Code' ? ', ' + glo.terms.length + ' Fachbegriffe.' : '.'), 3500);
+  openSettings();
+}
+const Q = { stream: null, timer: 0, detector: null };
+// Gerätetest 0.1.0: Scannen mit BarcodeDetector direkt auf dem Video ließ die Creation abstürzen. Deshalb hier nur
+// Einzelbilder in ein kleines Canvas und jsQR (reines JavaScript). Welche Variante am R1 hält, klärt Testseite 0.2.0.
+const SCAN = { w: 480, h: 360, side: 400, every: 400 };
+async function openScan() {
+  $('scan').classList.add('vis'); $('scanMsg').textContent = 'Kamera startet …';
+  if (!window.jsQR) await new Promise((res) => { const s = document.createElement('script'); s.src = 'jsqr-1.4.0.js'; s.onload = res; s.onerror = res; document.head.appendChild(s); });
+  if (!window.jsQR) { $('scanMsg').textContent = 'QR-Leser fehlt. Key stattdessen eintippen.'; return; }
+  try { Q.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: SCAN.w }, height: { ideal: SCAN.h }, frameRate: { ideal: 15 } } }); }
+  catch (e) { $('scanMsg').textContent = 'Kamera: ' + (e.name || 'Fehler') + '. Key stattdessen eintippen.'; return; }
+  const v = $('video'); v.srcObject = Q.stream; await v.play().catch(() => {});
+  $('scanMsg').textContent = 'QR-Code aus Unisono vor die Kamera halten';
+  const cv = document.createElement('canvas'); const g = cv.getContext('2d', { willReadFrequently: true });
+  const scan = () => {
+    if (!Q.stream) return;
+    let text = null;
+    try {
+      if (v.videoWidth) {
+        const w = Math.min(SCAN.side, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
+        cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h);
+        const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (r) text = r.data;
+      }
+    } catch (e) {}
+    if (text) { closeScan(); applyPayload(text); return; }
+    Q.timer = setTimeout(scan, SCAN.every);
+  };
+  scan();
+}
+function closeScan() { clearTimeout(Q.timer); if (Q.stream) Q.stream.getTracks().forEach((t) => t.stop()); Q.stream = null; $('video').srcObject = null; $('scan').classList.remove('vis'); }
+$('scanClose').addEventListener('click', closeScan);
+$('recMark').addEventListener('click', () => { addMarker(); });
+$('recStop').addEventListener('click', () => { stopRecording(); });
+
+// ─────────────────────────── Konto (Supabase über fetch) ───────────────────────────
+// Bewusst ohne supabase-js: ein paar REST-Aufrufe, sicher im Chrome-101-Webview. Row Level Security im Konto
+// erlaubt nur die eigenen Zeilen (unisono-desktop/supabase/migrations).
+async function http(url, opts, ms) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms || 20000);
+  try {
+    const res = await fetch(url, Object.assign({}, opts, { signal: ac.signal }));
+    const text = await res.text(); let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) {}
+    if (!res.ok) throw Object.assign(new Error((data && (data.error_description || data.msg || data.message || data.error)) || ('HTTP ' + res.status)), { status: res.status });
+    return data;
+  } finally { clearTimeout(t); }
+}
+const Cloud = {
+  async auth(grant, body) {
+    const d = await http(CLOUD.url + '/auth/v1/token?grant_type=' + grant, { method: 'POST', headers: { apikey: CLOUD.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    sec.session = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in || 3600) * 1000, user: { id: d.user.id, email: d.user.email } };
+    await saveSec();
+  },
+  signIn: (email, password) => Cloud.auth('password', { email, password }),
+  async token() {
+    if (!sec.session) throw new Error('Nicht angemeldet.');
+    if (Date.now() > sec.session.expires_at - 60000) {
+      try { await Cloud.auth('refresh_token', { refresh_token: sec.session.refresh_token }); }
+      catch (e) { if (e.status === 400 || e.status === 401) { sec.session = null; await saveSec(); throw new Error('Anmeldung abgelaufen. Bitte neu verbinden.'); } throw e; }
+    }
+    return sec.session.access_token;
+  },
+  async rest(path, opts) {
+    opts = opts || {};
+    const headers = Object.assign({ apikey: CLOUD.key, Authorization: 'Bearer ' + await Cloud.token(), 'Content-Type': 'application/json' }, opts.headers);
+    return http(CLOUD.url + '/rest/v1/' + path, Object.assign({}, opts, { headers }));
+  },
+  upsert: (table, rows, conflict) => Cloud.rest(table + '?on_conflict=' + conflict, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) }),
+  // Fachbegriffe und Ersetzungen aus dem Konto (Tabelle glossary)
+  async pullGlossary() {
+    const rows = await Cloud.rest('glossary?select=kind,content');
+    const m = {}; (rows || []).forEach((r) => { m[r.kind] = r.content; });
+    if ('terms' in m || 'replacements' in m) { glo = { terms: parseTerms(m.terms || ''), rules: core.sanitizeRules(m.replacements || []), from: 'dem Konto' }; await saveGlo(); }
+  },
+  // API-Keys aus dem Tresor (key_vault), entschlüsselt mit dem Sync-Passwort (unisono-desktop/js/key-vault-core.js)
+  async vault() { const rows = await Cloud.rest('key_vault?select=kdf_salt,kdf_iterations,verifier,keys'); return rows && rows[0]; },
+  async unlock(password) {
+    const v = await Cloud.vault(); if (!v) return { none: true };
+    const key = await S.keyVaultCore.unlock(password, v, sec.session.user.id);
+    if (!key) return { wrong: true };
+    await DB.put('meta', key, 'vault:' + sec.session.user.id);   // CryptoKey, nicht auslesbar; nur auf diesem Gerät
+    return { n: await Cloud.readKeys(key, v) };
+  },
+  async readKeys(key, v) {
+    v = v || await Cloud.vault(); if (!v) return 0;
+    let n = 0;
+    for (const [provider, box] of Object.entries(v.keys || {})) {
+      if (!box || box.deleted) { if (box && box.deleted) delete sec.keys[provider]; continue; }
+      try { sec.keys[provider] = await S.keyVaultCore.decryptKey(key, sec.session.user.id, provider, box); n++; } catch (e) {}
+    }
+    await saveSec(); fixChoices(); saveCfg();
+    return n;
+  },
+  // Beim Start: Glossar und Keys auffrischen (Keys nur, wenn der Tresor hier schon entsperrt wurde)
+  async refresh() {
+    if (!sec.session || navigator.onLine === false) return;
+    try {
+      await Cloud.pullGlossary();
+      const key = await DB.get('meta', 'vault:' + sec.session.user.id);
+      if (key) await Cloud.readKeys(key);
+    } catch (e) { if (/abgelaufen/.test(e.message)) toast(e.message, 4000); }
+  }
+};
+
+// Eine fertige Aufnahme ins Konto: Notiz → dictations (Format des Diktat-Verlaufs), Gespräch → transcripts (Archiv).
+async function syncRec(r) {
+  if (!sec.session || r.status !== 'done') return;
+  try {
+    if (r.kind === 'talk') {
+      r.accountId = r.accountId || uid('ar-');
+      const ext = /mp4/.test((r.segs[0] || {}).mime || '') ? 'm4a' : 'webm';
+      const d = new Date(r.start);
+      const markers = r.markers.map((ms) => ({ time: Math.round(ms) / 1000, label: 'Merker (R1)', kind: 'mark' }));
+      // Lücken zwischen Segmenten (z. B. Mikrofon bei ausgeschaltetem Bildschirm gestoppt)
+      for (let i = 1; i < r.segs.length; i++) markers.push({ time: (r.segs[i - 1].last - r.start) / 1000, label: 'Lücke ' + fmtDur(r.segs[i].start - r.segs[i - 1].last), kind: 'gap' });
+      const data = { fileName: 'R1 ' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + '-' + pad(d.getMinutes()) + '.' + ext,
+        provider: r.engine, createdAt: iso(r.start), segments: r.result.segments, speakers: r.result.speakers, markers, tasks: [], project: null };
+      const entry = S.archiveCore.entryFromProject(data, { id: r.accountId, savedAt: iso() });
+      delete entry.hasAudio;
+      await Cloud.upsert('transcripts', [{ user_id: sec.session.user.id, id: entry.id, version: entry.updatedAt, entry, deleted_at: null }], 'user_id,id');
+    } else {
+      r.accountId = r.accountId || uid('d-');
+      const entry = { id: r.accountId, at: r.start, style: r.result.styleId, styleName: r.result.styleName, raw: r.result.raw, text: r.result.text,
+        seconds: Math.round(((r.stop || r.start) - r.start) / 1000), kind: 'dictation', instruction: '' };
+      await Cloud.upsert('dictations', [{ user_id: sec.session.user.id, id: entry.id, version: iso(entry.at), entry, deleted_at: null }], 'user_id,id');
+    }
+    r.sync = 'done'; r.syncError = '';
+  } catch (e) { r.sync = 'pending'; r.syncError = explain(e); }
+  await saveRec(r);
+  if (current && current.id === r.id && screen === 'result') renderResult();
+}
+
+function openLogin() {
+  openForm({
+    title: 'Konto verbinden', ok: 'Anmelden',
+    html: '<p class="note">Dein Unisono-Konto (dasselbe wie in Unisono Web und der diktat-App). Google-Anmeldung geht im R1 nicht, nur E-Mail und Passwort.</p>'
+      + '<label class="label" for="lfMail">E-Mail</label><input id="lfMail" type="email" autocomplete="username" autocapitalize="off">'
+      + '<label class="label" for="lfPw">Passwort</label><input id="lfPw" type="password" autocomplete="current-password">',
+    submit: async () => {
+      const email = $('lfMail').value.trim(), pw = $('lfPw').value;
+      if (!email || !pw) return toast('E-Mail und Passwort eintragen.');
+      $('formOk').textContent = '…';
+      try { await Cloud.signIn(email, pw); }
+      catch (e) { $('formOk').textContent = 'Anmelden'; return toast(e.status === 400 ? 'E-Mail oder Passwort falsch.' : explain(e), 4000); }
+      try { await Cloud.pullGlossary(); } catch (e) {}
+      openVault();
+    },
+    back: () => openSettings()
+  });
+}
+function openVault() {
+  openForm({
+    title: 'Keys aus dem Konto', ok: 'Entsperren',
+    html: '<p class="note">Deine API-Keys liegen verschlüsselt im Konto. Mit dem Sync-Passwort (nicht dem Login-Passwort) holt der R1 sie einmal ab.</p>'
+      + '<label class="label" for="vfPw">Sync-Passwort</label><input id="vfPw" type="password" autocomplete="off">',
+    submit: async () => {
+      const pw = $('vfPw').value; if (!pw) return toast('Sync-Passwort eintragen.');
+      $('formOk').textContent = '…';
+      try {
+        const r = await Cloud.unlock(pw);
+        if (r.none) { toast('Im Konto liegen keine Keys. QR-Code aus Unisono nutzen.', 4000); return openSettings(); }
+        if (r.wrong) { $('formOk').textContent = 'Entsperren'; return toast('Sync-Passwort falsch.'); }
+        toast(r.n + ' Keys übernommen.'); openSettings(); runQueue();
+      } catch (e) { $('formOk').textContent = 'Entsperren'; toast(explain(e), 4000); }
+    },
+    back: () => openSettings()
+  });
+}
+function openAccount() {
+  openList({
+    title: 'Konto', meta: '', back: () => openSettings(),
+    items: [
+      row('Angemeldet', esc(sec.session.user.email)),
+      row('Keys aus dem Tresor', 'holen', { run: openVault }),
+      row('Jetzt abgleichen', '', { run: async () => { await Cloud.refresh(); await runQueue(); toast('Abgeglichen.'); } }),
+      row('Abmelden', 'Keys bleiben', { run: () => { sec.session = null; saveSec(); toast('Abgemeldet.'); openSettings(); } }),
+      row('Zurück', '', { run: () => openSettings() })
+    ]
+  });
+}
+
+// ─────────────────────────── Start ───────────────────────────
+async function renderHome() {
+  if (R.on) return;
+  $('s-home').classList.remove('rec'); $('timer').style.display = 'none';
+  if (!busy) {
+    fixChoices();
+    $('homeLine').textContent = !cfg.engine ? 'Erst Keys einrichten: Einstellungen' : 'Seitentaste kurz drücken';
+  }
+  const dot = (id) => '<span><i class="dot" style="--pk:' + (PROVIDER_DOT[id] || 'var(--text-tertiary)') + '"></i>';
+  $('homeChips').innerHTML = cfg.engine ? dot(cfg.engine) + esc(engineLabel(cfg.engine)) + '</span>' + (S.llms[cfg.llm] && cfg.style !== core.RAW_STYLE_ID ? dot(cfg.llm) + esc(llmLabel(cfg.llm)) + '</span>' : '') : '';
+  $('homeMeta').textContent = sec.session ? 'Konto' : '';
+  const all = await DB.all('recs').catch(() => []);
+  $('histCount').textContent = 'Verlauf' + (all.length ? ' · ' + all.length : '');
+}
+
+// ─────────────────────────── Tasten ───────────────────────────
+// Seitentaste kurz: Aufnahme starten/stoppen; in Listen die Auswahl ausführen. Ein Doppelklick kommt als zwei
+// sideClick in ~50 ms (docs/r1-creations.md §3.7): der zweite wird ignoriert.
+let lastClick = 0, lastLongEnd = 0;
+function toggleRecording() { R.on ? stopRecording() : startRecording(); }
+window.addEventListener('sideClick', () => {
+  const t = Date.now(); if (t - lastClick < 600 || t - lastLongEnd < 600) return; lastClick = t;
+  if ($('scan').classList.contains('vis')) return closeScan();
+  if (R.on) return stopRecording();
+  if (screen === 'list') return runList();
+  if (screen === 'form') return form.submit();
+  startRecording();
+});
+// Lang drücken: während der Aufnahme ein Merker, sonst Einstellungen bzw. zurück.
+window.addEventListener('longPressStart', () => {
+  if (R.on) return addMarker();
+  if ($('scan').classList.contains('vis')) return closeScan();
+  if (screen === 'home') return openSettings();
+  if (screen === 'list' && list.back) return list.back();
+  if (screen === 'form') return form.back();
+  show('home');
+});
+window.addEventListener('longPressEnd', () => { lastLongEnd = Date.now(); });
+function wheel(dir) {
+  if (screen === 'list') return moveList(dir);
+  if (screen === 'result') return $('resBody').scrollBy(0, dir * 66);
+  if (screen === 'form') return $('formBody').scrollBy(0, dir * 50);
+  if (screen === 'home' && !R.on && dir > 0) return openHistory();
+}
+window.addEventListener('scrollUp', () => wheel(-1));
+window.addEventListener('scrollDown', () => wheel(1));
+$('orb').addEventListener('click', toggleRecording);
+$('toHistory').addEventListener('click', openHistory);
+$('toSettings').addEventListener('click', () => openSettings());
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { resumeIfNeeded(); runQueue(); } });
+window.addEventListener('online', () => runQueue());
+setInterval(runQueue, 60000);
+
+// Desktop-Vorschau: Leertaste = Seitentaste, L = lang drücken, Pfeile = Scrollrad
+if (!IS_R1) {
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    const map = { ' ': 'sideClick', ArrowUp: 'scrollUp', ArrowDown: 'scrollDown' };
+    if (map[e.key]) { e.preventDefault(); window.dispatchEvent(new Event(map[e.key])); }
+    if (e.key === 'l' && !e.repeat) window.dispatchEvent(new Event('longPressStart'));
+  });
+  window.addEventListener('keyup', (e) => { if (e.key === 'l' && e.target.tagName !== 'INPUT') window.dispatchEvent(new Event('longPressEnd')); });
+}
+
+(async function boot() {
+  await Store.init();
+  cfg = Object.assign(cfg, await Store.get('plain', 'cfg', {}));
+  sec = Object.assign(sec, await Store.get('secure', 'sec', {}));
+  glo = Object.assign(glo, await Store.get('plain', 'glo', {}));
+  Object.keys(sec.settings || {}).forEach((id) => Object.keys(sec.settings[id]).forEach((f) => S.providerSettings.set(id, f, sec.settings[id][f])));
+  applyTheme(); fixChoices(); renderHome();
+  // Eine Aufnahme, die beim Beenden der Creation noch lief, wird abgeschlossen und verarbeitet.
+  const all = await DB.all('recs').catch(() => []);
+  for (const r of all) if (r.status === 'rec' || r.status === 'working') { r.status = 'queued'; r.stop = r.stop || Math.max(...r.segs.map((s) => s.last), r.start); await DB.put('recs', r); }
+  await Cloud.refresh();
+  renderHome();
+  runQueue();
+})();
+</script>
+</body>
+</html>
