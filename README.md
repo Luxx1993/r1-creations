@@ -9,7 +9,7 @@ Design, Anbieter, Stile und Speicherformat kommen aus Unisono (`unisono-desktop`
 R1: Creations-Karte → „add via QR code“ → scannen. Adresse:
 `https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.3.html`
 
-> Stand 0.1.3: im Browser getestet, auf dem R1 noch nicht. Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
+> Stand 0.1.3: läuft auf dem R1 (Test am 19.12.2026). Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
 > Tasten, Speicher und Netz bestätigt, und die Aufnahme läuft bei ausgeschaltetem Bildschirm weiter.
 
 ## Bedienung
@@ -74,7 +74,7 @@ die Lücke wird als Merker „Lücke“ markiert.
 
 ## Offen
 
-- Die App selbst auf dem R1 testen (Konto-Anmeldung, Transkription, Speichern im Konto).
+- Notizen und Gespräche vom R1 in der Android-App diktat anzeigen (Sync mit dem Konto).
 - QR-Übergabe (Keys ohne Konto, Konto-Kopplung) ist vorerst gestrichen, siehe oben.
 
 ## Entwickeln
