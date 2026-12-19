@@ -1,5 +1,7 @@
 # diktat r1
 
+Deutsch · [English](README.en.md)
+
 Taschen-Diktiergerät auf dem Rabbit R1: aufnehmen, in der Cloud transkribieren, mit KI aufräumen und **nur den Text** im
 Unisono-Konto speichern. Weiterbearbeiten und kopieren in Unisono Web oder der Android-App diktat.
 Design, Anbieter, Stile und Speicherformat kommen aus Unisono (`unisono-desktop`), die Welle aus dem diktat-Icon.
@@ -7,9 +9,11 @@ Design, Anbieter, Stile und Speicherformat kommen aus Unisono (`unisono-desktop`
 ![Install-QR](qr.png)
 
 R1: Creations-Karte → „add via QR code“ → scannen. Adresse:
-`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.3.html`
+`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.2.0.html`
 
-> Stand 0.1.3: läuft auf dem R1 (Test am 19.12.2026). Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
+Englische Fassung: [`en/qr.png`](en/qr.png), Adresse `…/diktat-r1/en/index-v0.2.0.html`.
+
+> Stand 0.2.0: deutsch und englisch. 0.1.3 läuft auf dem R1 (Test am 19.12.2026). Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
 > Tasten, Speicher und Netz bestätigt, und die Aufnahme läuft bei ausgeschaltetem Bildschirm weiter.
 
 ## Bedienung
@@ -51,6 +55,15 @@ Creation abstürzen, und das Kamerabild des R1 steht auf dem Kopf (Gerätetest, 
 Gespeichert wird in `creationStorage.secure` (verschlüsselt auf dem Gerät), Einstellungen in `creationStorage.plain`, im
 Browser `localStorage` (Präfix `diktat_r1_`).
 
+## Sprachen
+
+Eine Quelle, zwei Fassungen: `index-v<version>.html` (deutsch) und `en/index-v<version>.html` (englisch, gleiche Datei).
+Die Sprache kommt aus dem Pfad (`/en/`) oder `?lang=en`. Auf Englisch: alle Texte über `t()` und die Tabelle `EN`,
+englische Stile und Prompt (`<text>`-Tags statt `<diktat>`), Sprache der Spracherkennung „automatisch“, keine
+Bauwesen-Begriffe. Die englische Fassung hat eigenen Speicher (Präfix `diktat_r1_en_`, IndexedDB `diktat-r1-en`).
+Modellnamen und Fehlermeldungen aus den Unisono-Modulen sind deutsch; auf Englisch fällt der Zusatz in Klammern weg und
+die bekannten Meldungen werden übersetzt (`MODULE_EN`).
+
 ## Speicher
 
 - **Audio bleibt auf dem R1** (IndexedDB `diktat-r1`, Stücke zu 10 s), es wird nie ins Konto geladen.
@@ -81,12 +94,18 @@ die Lücke wird als Merker „Lücke“ markiert.
 ## Entwickeln
 
 ```bash
-python3 tools/bundle.py                       # src/index.src.html → index.html + index-v<version>.html
+python3 tools/bundle.py                       # src/index.src.html → index.html + index-v<version>.html, dasselbe unter en/
 python3 tools/bundle.py --update ../unisono-desktop   # Unisono-Module neu übernehmen (src/unisono, SOURCE)
 node test/harness.mjs                         # Chromium 240×282, nachgebaute Anbieter und Konto
 python3 tools/make_qr.py --title "diktat r1" --description "Diktiergerät, Text ins Unisono-Konto" \
   --url https://luxx1993.github.io/r1-creations/diktat-r1/index-v<version>.html --theme "#1F1C1A"
+python3 tools/make_qr.py --title "diktat r1" --description "Pocket dictation: speak, AI tidies the text" \
+  --url https://luxx1993.github.io/r1-creations/diktat-r1/en/index-v<version>.html \
+  --icon-url https://luxx1993.github.io/r1-creations/diktat-r1/icon.png --theme "#1F1C1A" --out en/qr.png
 ```
+
+Der Test prüft auch die englische Fassung: jeder Text hat eine Übersetzung, nichts Deutsches auf dem Schirm, englischer
+Prompt. Neue Texte immer mit `t('…')` schreiben und in `EN` eintragen.
 
 `src/unisono/` sind unveränderte Kopien aus `unisono-desktop` (Commit in `src/unisono/SOURCE`). Schriften: Manrope und
 IBM Plex Mono (SIL OFL, `src/fonts/OFL.txt`).

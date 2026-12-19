@@ -4,7 +4,8 @@
 - /*FONTS*/   → Manrope 300/400/700 and IBM Plex Mono 400 as base64 (src/fonts, from unisono-desktop/fonts, SIL OFL)
 - /*UNISONO*/ → the provider modules and the dictation/archive/vault logic of unisono-desktop (src/unisono, commit in
                src/unisono/SOURCE), unchanged, plus a small shim for the two helpers they take from the Unisono page.
-Writes index.html and index-v<APP_VERSION>.html (the install QR points to the versioned file).
+Writes index.html and index-v<APP_VERSION>.html (the install QR points to the versioned file), and the same two
+files under en/ for the English version (language from the path).
 
   python3 tools/bundle.py                       build
   python3 tools/bundle.py --update ../unisono-desktop   copy the modules again from a Unisono checkout first
@@ -44,6 +45,8 @@ for m in MODULES:
     scripts.append(f"<script>\n/* unisono-desktop/js/{m} */\n{code}\n</script>")
 out = page.replace("/*FONTS*/", css).replace("/*UNISONO*/", "\n".join(scripts))
 ver = re.search(r"APP_VERSION = '([\d.]+)'", page).group(1)
-for name in ("index.html", f"index-v{ver}.html"):
+# The English version is the same file under en/ (the page takes its language from the path).
+(root / "en").mkdir(exist_ok=True)
+for name in ("index.html", f"index-v{ver}.html", f"en/index.html", f"en/index-v{ver}.html"):
     (root / name).write_text(out, encoding="utf-8")
-print(f"wrote index.html and index-v{ver}.html ({len(out) // 1024} KB, Unisono {sha[:7]})")
+print(f"wrote index.html, index-v{ver}.html and the same under en/ ({len(out) // 1024} KB, Unisono {sha[:7]})")
