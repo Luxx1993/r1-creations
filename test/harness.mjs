@@ -191,7 +191,7 @@ await page.evaluate(() => { cfg.llm = 'openrouter'; cfg.llmModel = 'anthropic/cl
 await page.evaluate(async () => { const r = (await DB.all('recs')).find((x) => x.status === 'done'); r.sync = 'pending'; await DB.put('recs', r); await runQueue(); });
 await sleep(500);
 const d = rows.dictations[0];
-check(d && d.user_id && d.id.startsWith('d-') && d.entry.kind === 'dictation' && d.entry.text && d.entry.raw && d.entry.styleName === 'Aufräumen' && d.version === new Date(d.entry.at).toISOString(), 'note → dictations row in Unisono format', JSON.stringify(d && d.entry).slice(0, 120));
+check(d && d.user_id && d.id.startsWith('d-') && d.entry.kind === 'dictation' && d.entry.text && d.entry.raw && d.entry.styleName === 'Aufräumen' && d.entry.device === 'r1' && d.version === new Date(d.entry.at).toISOString(), 'note → dictations row in Unisono format', JSON.stringify(d && d.entry).slice(0, 120));
 check(calls.some((c) => c.to === 'dictations' && /merge-duplicates/.test(c.prefer) && c.conflict === 'user_id,id'), 'upsert on (user_id, id)');
 
 // ── Talk with speakers → transcripts ──

@@ -163,7 +163,7 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: ro
 /*UNISONO*/
 <script>
 'use strict';
-const APP_VERSION = '0.1.3';
+const APP_VERSION = '0.1.4';
 const S = window.Unisono;
 const core = S.dictationCore;
 const IS_R1 = typeof PluginMessageHandler !== 'undefined';
@@ -940,7 +940,8 @@ async function syncRec(r) {
     } else {
       r.accountId = r.accountId || uid('d-');
       const entry = { id: r.accountId, at: r.start, style: r.result.styleId, styleName: r.result.styleName, raw: r.result.raw, text: r.result.text,
-        seconds: Math.round(((r.stop || r.start) - r.start) / 1000), kind: 'dictation', instruction: '' };
+        seconds: Math.round(((r.stop || r.start) - r.start) / 1000), kind: 'dictation', instruction: '', device: 'r1' };
+      // device: Unisono und diktat (Android) zeigen damit „Rabbit R1“ als Herkunft.
       await Cloud.upsert('dictations', [{ user_id: sec.session.user.id, id: entry.id, version: iso(entry.at), entry, deleted_at: null }], 'user_id,id');
     }
     r.sync = 'done'; r.syncError = '';

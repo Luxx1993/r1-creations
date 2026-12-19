@@ -74,7 +74,8 @@ die Lücke wird als Merker „Lücke“ markiert.
 
 ## Offen
 
-- Notizen und Gespräche vom R1 in der Android-App diktat anzeigen (Sync mit dem Konto).
+- Notizen und Gespräche vom R1 in der Android-App diktat: ab 0.1.4 tragen Notizen die Herkunft `device: 'r1'`; die
+  Anzeige kommt mit dem Verlaufs-Abgleich in diktat (Android) und Unisono.
 - QR-Übergabe (Keys ohne Konto, Konto-Kopplung) ist vorerst gestrichen, siehe oben.
 
 ## Entwickeln
