@@ -92,7 +92,9 @@ await shot('03-settings');
 await p.evaluate(() => show('home')); await sleep(600);
 // 4 Recording a note with a marker
 await fire('longPressStart'); await fire('longPressEnd');
-await sleep(3300);
+// Timer frames for the video (0:00, 0:01, 0:02), taken without the toast pause so the seconds line up.
+for (const s of [0, 1, 2]) { await sleep(s ? 1000 : 150); await p.screenshot({ path: path.join(OUT, `rec-0${s}.png`) }); }
+await sleep(1000);
 await shot('04-recording');
 await fire('sideClick'); await sleep(1300);
 await shot('05-marker');
@@ -120,6 +122,9 @@ await fire('longPressStart'); await fire('longPressEnd');
 await p.waitForFunction(() => screen === 'result' && document.getElementById('resTitle').textContent === 'Conversation', null, { timeout: 20000 });
 await p.evaluate(() => { current.sync = 'done'; renderResult(); });
 await shot('10-conversation');
+// The wheel scrolls the transcript (video: the text moves up)
+await fire('scrollDown'); await fire('scrollDown'); await sleep(400);
+await shot('10-conversation-b');
 // 11 History
 await p.evaluate(() => { cfg.kind = 'auto'; show('home'); }); await sleep(600);
 await fire('scrollDown'); await sleep(400);

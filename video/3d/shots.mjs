@@ -19,7 +19,7 @@ const CLOSE = { ry: 0, rx: 0, dist: 2.1, tx: SC, ty: 0 };
 const scenes = {
   // 5 s: from the right (side button visible) to the front; the button is pressed and the screen starts recording;
   // push in to the close-up framing of scenes 2–9
-  intro: { dur: 5, screens: [SHOT('02-ready'), SHOT('04-recording')], pose(t) {
+  intro: { dur: 5, screens: [SHOT('02-ready'), SHOT('rec-00')], pose(t) {
     const k1 = seg(t, 0, 2.4), k2 = seg(t, 3.0, 4.2), k3 = seg(t, 4.2, 5);
     const press = t > 2.45 && t < 3.0 ? Math.sin(Math.PI * (t - 2.45) / 0.55) : 0;
     return { ry: lerp(lerp(-0.85, -0.4, k1), 0, k2), rx: lerp(-0.14, -0.06, k1) * (1 - k2), dist: lerp(lerp(lerp(3.7, 3.2, k1), 2.8, k2), CLOSE.dist, k3),
@@ -35,8 +35,8 @@ const scenes = {
     return { x: lerp(-1.7, 0, k), ry: lerp(0.55, 0.17, k), rx: lerp(-0.05, -0.04, k), dist: 2.6, tx: 0.55, ty: 0 };
   } }
 };
-// Stills for scenes 2–9: every story screen in the close-up framing
-const STILLS = ['03-settings', '04-recording', '05-marker', '06-processing', '07-note-clean', '08-note-raw', '09-copied', '10-conversation', '11-history', '02-ready'];
+// Stills for scenes 2–9: every story screen in the close-up framing (rec-0x = the timer counting after the intro)
+const STILLS = ['rec-00', 'rec-01', 'rec-02', '10-conversation-b', '03-settings', '04-recording', '05-marker', '06-processing', '07-note-clean', '08-note-raw', '09-copied', '10-conversation', '11-history', '02-ready'];
 const S = which === 'stills' ? { dur: 0, screens: STILLS.map(SHOT) } : scenes[which];
 const out = path.join(HERE, 'out', 'frames-' + which); fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

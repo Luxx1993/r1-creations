@@ -6,6 +6,8 @@ hell kommt nur einmal kurz als Funktion vor.
 - `out/r1-intro.mp4` (5 s): das R1 dreht sich von rechts nach vorn, die Seitentaste wird gedrückt, der Bildschirm springt
   auf die Aufnahme, die Kamera fährt auf die Nahaufnahme. Mit Titel; `out/r1-intro-clean.mp4` ohne Titel.
 - `out/stills/*.png`: dieselbe Nahaufnahme (Front, auf den Bildschirm gezoomt) mit jedem Screen, für die Szenen dazwischen.
+  `rec-00` bis `rec-02` sind der laufende Timer (0:00–0:02); das Intro endet auf `rec-00`, der fertige Schnitt zählt
+  von dort weiter.
 - `out/r1-theme.mp4` (2 s): Nahaufnahme, das helle Design wischt über den dunklen Start. Bildunterschrift links neben
   dem Gerät, nie darauf; `out/r1-theme-clean.mp4` ohne.
 - `out/r1-end.mp4` (6 s): das R1 auf dunklem Hintergrund, rechts englischer Install-QR und Namensnennung.

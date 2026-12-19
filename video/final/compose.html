@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>diktat r1 video compositor</title>
+<!-- One frame of the final video per render(t) call (render.mjs steps t). All motion is computed from t, so any frame
+     can be rendered on its own. Layers, back to front: provider marquee, full-frame clips (3D intro/theme/end),
+     the R1 close-up stills, the Android clip, the Unisono Web browser card, then title, captions, cue pill. -->
+<style>
+@font-face{font-family:Manrope;src:url(fonts/manrope_medium.ttf);font-weight:500}
+@font-face{font-family:Manrope;src:url(fonts/manrope_semibold.ttf);font-weight:600}
+@font-face{font-family:Manrope;src:url(fonts/manrope_bold.ttf);font-weight:700}
+@font-face{font-family:Plex;src:url(fonts/ibm_plex_mono_regular.ttf)}
+:root{--ink:#1f1c1a;--paper:#f4f1ec;--orange:#fe5000}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--ink)}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--ink);font-family:Manrope,sans-serif;color:var(--paper)}
+.layer{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:960px 540px;will-change:transform,opacity}
+.layer img,img.layer{position:absolute;left:0;top:0;width:1920px;height:1080px}
+#marquee .row{position:absolute;left:0;white-space:nowrap;font-weight:700;font-size:64px;letter-spacing:-.01em;color:rgba(244,241,236,.14)}
+#marquee .lab{position:absolute;left:96px;font:20px Plex,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--orange)}
+#card{position:absolute;left:700px;top:196px;width:1152px;height:688px;border-radius:18px;overflow:hidden;background:#141210;
+  box-shadow:0 40px 90px rgba(0,0,0,.5),0 0 0 1px rgba(244,241,236,.08);transform-origin:1276px 540px}
+#card .bar{height:40px;background:#2a2623;display:flex;align-items:center;gap:9px;padding-left:18px}
+#card .bar i{width:12px;height:12px;border-radius:50%;background:rgba(244,241,236,.22)}
+#card .view{position:relative;width:1152px;height:648px}
+#card .view{overflow:hidden}
+#card .view img{position:absolute;left:0;top:0;width:1152px;height:648px;transform-origin:0 0}
+#title{position:absolute;left:0;right:0;top:64px;text-align:center;font-weight:700;font-size:76px;letter-spacing:-.02em}
+#cap{position:absolute;left:96px;top:0;bottom:0;width:640px;display:flex;flex-direction:column;justify-content:center}
+#cap .kick{font:22px Plex,monospace;letter-spacing:.14em;text-transform:uppercase;color:rgba(244,241,236,.55);margin-bottom:22px}
+#cap .kick b{color:var(--orange);font-weight:400;margin-right:14px}
+#cap .main{font-weight:700;font-size:68px;line-height:1.08;letter-spacing:-.02em}
+#cap .sub{font-weight:500;font-size:31px;line-height:1.3;color:rgba(244,241,236,.62);margin-top:26px;min-height:40px}
+.w{display:inline-block;will-change:transform,opacity}
+#cue{position:absolute;left:96px;bottom:84px;display:flex;align-items:center;gap:16px;padding:15px 26px 15px 22px;border-radius:999px;
+  background:rgba(244,241,236,.07);box-shadow:inset 0 0 0 1px rgba(244,241,236,.14);font:22px Plex,monospace;letter-spacing:.12em;text-transform:uppercase}
+#cue .dot{position:relative;width:14px;height:14px}
+#cue .dot i{position:absolute;inset:0;border-radius:50%;background:var(--orange)}
+#cue .dot i.ring{background:none;box-shadow:0 0 0 2px var(--orange)}
+#cue .sub{color:rgba(244,241,236,.5)}
+#brand{position:absolute;left:96px;top:60px;font:600 26px Manrope;letter-spacing:-.01em;color:rgba(244,241,236,.5)}
+#brand span{color:var(--orange)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="marquee" class="layer"><div class="lab" style="top:104px">Transcription</div><div class="row" id="m1" style="top:138px"></div>
+    <div class="lab" style="top:842px">Clean-up</div><div class="row" id="m2" style="top:876px"></div></div>
+  <img id="clip" class="layer" alt="">
+  <div id="dev" class="layer"><img id="sA" alt=""><img id="sB" alt=""></div>
+  <img id="phone" class="layer" alt="">
+  <div id="card"><div class="bar"><i></i><i></i><i></i></div><div class="view"><img id="wA" alt=""><img id="wB" alt=""></div></div>
+  <img id="clipB" class="layer" alt="">
+  <div id="title"></div>
+  <div id="cap"><div class="kick"></div><div class="main"></div><div class="sub"></div></div>
+  <div id="cue"><span class="dot"><i class="ring"></i><i></i></span><span class="lab"></span><span class="sub"></span></div>
+  <div id="brand">diktat <span>r1</span></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const out3 = (x) => 1 - (1 - clamp(x)) ** 3;
+const inOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2; };
+const span = (t, a, b) => clamp((t - a) / (b - a));   // 0 before a, 1 after b
+
+let TL, FPS, COUNT;
+const STILL = (n) => '../3d/out/stills/' + n + '.png';
+const FRAME = (clip, i) => `out/clips/${clip}/${String(i).padStart(4, '0')}.jpg`;
+// Small labels above the captions; the number is the scene's place in the story
+const KICK = { record: 'Record', marker: 'Marker', process: 'Transcribe', cleanup: 'Clean up', meeting: 'Meetings', copy: 'Copy',
+  family: 'Android', web: 'Unisono Web', archive: 'Archive', keys: 'Your setup', theme: 'Theme' };
+
+async function init(counts) {
+  TL = await (await fetch('timeline.json')).json();
+  FPS = TL.fps; COUNT = counts;
+  const row = (names) => (names.join('   ·   ') + '   ·   ').repeat(4);
+  $('m1').textContent = row(TL.providers.stt); $('m2').textContent = row(TL.providers.ai);
+  await document.fonts.load('700 68px Manrope'); await document.fonts.load('500 31px Manrope');
+  await document.fonts.load('600 26px Manrope'); await document.fonts.load('22px Plex');
+  await document.fonts.ready;
+  window.mw1 = $('m1').scrollWidth / 4; window.mw2 = $('m2').scrollWidth / 4;
+  return true;
+}
+
+const scene = (id) => TL.scenes.find((s) => s.id === id);
+function clipFrame(s, t) {
+  // Map scene time to clip time along the scene's piecewise-linear "map", then to a 1-based frame number
+  const m = s.map, l = t - s.t0;
+  let c = m[0][1];
+  for (let i = 0; i < m.length - 1; i++) {
+    if (l >= m[i][0]) c = lerp(m[i][1], m[i + 1][1], clamp((l - m[i][0]) / (m[i + 1][0] - m[i][0])));
+  }
+  return Math.max(1, Math.min(COUNT[s.clip], Math.round(c * FPS) + 1));
+}
+
+// Camera inside the browser card: zoom keys [sceneTime, zoom, focusX, focusY] (focus in 1920x1080 page pixels);
+// the focus point glides to the middle of the card while zooming, the page always covers the card
+function zoom(s, t) {
+  const k = s.zoom, l = t - s.t0; let z = k[0][1], fx = k[0][2], fy = k[0][3];
+  for (let i = 0; i < k.length - 1; i++) if (l >= k[i][0]) {
+    const e = inOut((l - k[i][0]) / (k[i + 1][0] - k[i][0]));
+    z = lerp(k[i][1], k[i + 1][1], e); fx = lerp(k[i][2], k[i + 1][2], e); fy = lerp(k[i][3], k[i + 1][3], e);
+  }
+  const W = 1152, H = 648, f = W / 1920, g = (z - 1) / 0.5;   // g: how far the focus has moved to the centre
+  let tx = lerp(0, W / 2 - fx * f * z, Math.min(1, g)), ty = lerp(0, H / 2 - fy * f * z, Math.min(1, g));
+  if (z > 1) { tx = Math.min(0, Math.max(W - W * z, tx)); ty = Math.min(0, Math.max(H - H * z, ty)); }
+  return `translate(${tx}px,${ty}px) scale(${z})`;
+}
+
+const pending = [];
+function setSrc(img, src) {
+  if (img.dataset.src === src) return;
+  img.dataset.src = src; img.src = src; pending.push(img.decode().catch(() => {}));
+}
+function show(el, o, tf = '') { el.style.opacity = o; el.style.visibility = o > 0.001 ? 'visible' : 'hidden'; el.style.transform = tf; }
+
+// Word-by-word reveal: each word slides up and fades in, staggered; the whole block leaves upwards
+function words(el, key, text) {
+  if (el.dataset.key === key) return;
+  el.dataset.key = key; el.innerHTML = '';
+  text.split(' ').forEach((w, i) => { const s = document.createElement('span'); s.className = 'w'; s.textContent = w; el.append(s, ' '); });
+}
+function animWords(el, t, tin, tout, step = 0.055, dy = 34) {
+  el.querySelectorAll('.w').forEach((w, i) => {
+    const k = out3((t - tin - i * step) / 0.55);
+    w.style.opacity = k; w.style.transform = `translateY(${(1 - k) * dy}px)`;
+  });
+  const o = 1 - inOut((t - tout) / 0.32);
+  el.style.opacity = o; el.style.transform = `translateY(${-(1 - o) * 18}px)`;
+}
+
+// The R1 stills of scenes 2–7 as one list of [time, screen]
+function r1Screens() {
+  const l = [];
+  for (const s of TL.scenes) if (s.screens && s.id !== 'keys') for (const x of s.screens) l.push(x);
+  return l;
+}
+
+async function render(t) {
+  const S = TL.scenes.find((s) => t >= s.t0 && t < s.t1) || TL.scenes[TL.scenes.length - 1];
+
+  // ---------- full-frame clips: intro (hook), theme, end ----------
+  const clip = $('clip'), clipB = $('clipB');
+  const intro = scene('hook'), theme = scene('theme'), end = scene('end');
+  const devShift = 300;
+  if (t < intro.t1) {
+    const i = Math.max(1, Math.min(COUNT['r1-intro-clean'], Math.round((t / intro.t1) * 5 * FPS) + 1));
+    setSrc(clip, FRAME('r1-intro-clean', i)); show(clip, 1);
+  } else if (t >= theme.t0 - 0.3) {
+    // theme clip in the same framing as the stills (shifted right, scaled), fades in over the keys scene
+    setSrc(clip, FRAME('r1-theme-clean', clipFrame(theme, Math.max(t, theme.t0))));
+    const o = inOut(span(t, theme.t0 - 0.05, theme.t0 + 0.25)) * (1 - inOut(span(t, end.t0 - 0.2, end.t0 + 0.25)));
+    show(clip, o, `translateX(${devShift}px) scale(.9)`);
+  } else show(clip, 0);
+  if (t >= end.t0 - 0.2) {
+    setSrc(clipB, FRAME('r1-end', clipFrame(end, Math.max(t, end.t0))));
+    show(clipB, inOut(span(t, end.t0 - 0.2, end.t0 + 0.25)) * (1 - span(t, TL.duration - 0.5, TL.duration)));
+  } else show(clipB, 0);
+
+  // ---------- R1 close-up stills (record … copy), then the keyed settings screen (keys) ----------
+  const dev = $('dev'), sA = $('sA'), sB = $('sB');
+  const famT = scene('family').t0, keys = scene('keys');
+  if (t >= intro.t1 && t < famT + 0.35) {
+    const l = r1Screens(); let i = 0;
+    while (i + 1 < l.length && t >= l[i + 1][0]) i++;
+    setSrc(sA, STILL(i > 0 ? l[i - 1][1] : l[0][1])); setSrc(sB, STILL(l[i][1]));
+    sB.style.opacity = i > 0 ? inOut((t - l[i][0]) / 0.22) : 1;
+    // after the intro: slide right and shrink to make room for the captions, then a slow push-in
+    const k = inOut(span(t, intro.t1, intro.t1 + 0.9));
+    const sc = lerp(1, 0.88, k) + 0.04 * span(t, intro.t1, famT);
+    const e = inOut(span(t, famT - 0.35, famT + 0.05));   // leave to the left before the phone comes in
+    show(dev, 1 - e, `translateX(${devShift * k - 320 * e}px) scale(${sc})`);
+  } else if (t >= keys.t0 - 0.25 && t < theme.t0 + 0.3) {
+    setSrc(sA, 'out/settings-key.png'); setSrc(sB, 'out/settings-key.png'); sB.style.opacity = 0;
+    const k = out3(span(t, keys.t0 - 0.05, keys.t0 + 0.55));
+    show(dev, k * (1 - span(t, theme.t0 + 0.15, theme.t0 + 0.3)), `translateX(${devShift}px) scale(${lerp(0.84, 0.9, inOut(span(t, keys.t0 - 0.05, theme.t0)))})`);
+  } else show(dev, 0);
+
+  // ---------- provider marquee behind the keyed device ----------
+  const mq = $('marquee');
+  if (t >= keys.t0 - 0.3 && t < theme.t0 + 0.4) {
+    const l = t - keys.t0;
+    $('m1').style.transform = `translateX(${-((l * 70) % window.mw1) - 200}px)`;
+    $('m2').style.transform = `translateX(${((l * 70) % window.mw2) - window.mw2}px)`;
+    show(mq, inOut(span(t, keys.t0 + 0.1, keys.t0 + 0.8)) * (1 - inOut(span(t, theme.t0 - 0.2, theme.t0 + 0.3))));
+  } else show(mq, 0);
+
+  // ---------- Android clip (family) ----------
+  const fam = scene('family'), ph = $('phone');
+  if (t >= fam.t0 - 0.35 && t < fam.t1 + 0.4) {
+    setSrc(ph, FRAME('android-note', clipFrame(fam, Math.max(t, fam.t0))));
+    // comes in from the right once the R1 has left; leaves downwards before the browser card rises
+    const a = inOut(span(t, fam.t0 - 0.05, fam.t0 + 0.45)), z = inOut(span(t, fam.t1 - 0.35, fam.t1));
+    show(ph, a * (1 - z), `translateX(${330 + 300 * (1 - a)}px) translateY(${70 * z}px) scale(${1 - 0.04 * z})`);
+  } else show(ph, 0);
+
+  // ---------- Unisono Web browser card (web, archive) ----------
+  const web = scene('web'), arc = scene('archive'), card = $('card');
+  if (t >= web.t0 - 0.35 && t < arc.t1 + 0.3) {
+    setSrc($('wA'), FRAME('web-note', clipFrame(web, Math.max(t, web.t0)))); $('wA').style.transform = zoom(web, t);
+    const showB = t >= arc.t0 - 0.25;
+    if (showB) { setSrc($('wB'), FRAME('web-convo', clipFrame(arc, Math.max(t, arc.t0)))); $('wB').style.transform = zoom(arc, t); }
+    $('wB').style.opacity = showB ? inOut(span(t, arc.t0 - 0.25, arc.t0 + 0.2)) : 0;
+    const a = out3(span(t, web.t0 - 0.05, web.t0 + 0.5)), z = inOut(span(t, arc.t1 - 0.5, arc.t1 - 0.1));
+    show(card, a * (1 - z), `translateY(${60 * (1 - a)}px) scale(${lerp(0.95, 1, a) - 0.05 * z})`);
+  } else show(card, 0);
+
+  // ---------- hook title ----------
+  const title = $('title');
+  if (t < intro.t1) { words(title, 'hook', intro.title); animWords(title, t, 0.45, intro.t1 - 0.75, 0.07, 40); show(title, title.style.opacity, title.style.transform); }
+  else show(title, 0);
+
+  // ---------- caption (kicker, words, sub) ----------
+  const cap = $('cap'), main = cap.querySelector('.main'), sub = cap.querySelector('.sub'), kick = cap.querySelector('.kick');
+  cap.style.width = (S.id === 'web' || S.id === 'archive') ? '540px' : '640px';
+  if (S.caption) {
+    const tin = S.t0 + (S.id === 'theme' ? 0.35 : 0.25), tout = S.t1 - 0.32;
+    words(main, S.id, S.caption); animWords(main, t, tin + 0.12, tout);
+    const n = Object.keys(KICK).indexOf(S.id) + 1;
+    kick.innerHTML = `<b>${String(n).padStart(2, '0')}</b>${KICK[S.id]}`;
+    const kk = out3((t - tin) / 0.45), ko = 1 - inOut((t - tout) / 0.32);
+    kick.style.opacity = kk * ko; kick.style.transform = `translateX(${(1 - kk) * -20}px)`;
+    let cur = null, next = null;
+    for (const s of S.subs || []) { if (t >= s[0]) cur = s; else if (!next) next = s; }
+    if (cur) {
+      sub.textContent = cur[1];
+      const k = out3((t - cur[0]) / 0.5), o = next ? 1 - span(t, next[0] - 0.25, next[0]) : 1 - inOut((t - tout) / 0.32);
+      sub.style.opacity = k * o; sub.style.transform = `translateY(${(1 - k) * 18}px)`;
+    } else sub.style.opacity = 0;
+    show(cap, 1);
+  } else show(cap, 0);
+
+  // ---------- cue pill (bottom left): what to do on the R1 ----------
+  const cue = $('cue');
+  if (S.cue) {
+    cue.querySelector('.lab').textContent = S.cue; cue.querySelector('.sub').textContent = S.cueSub;
+    const a = out3((t - S.t0 - 0.1) / 0.4), z = inOut((t - (S.t1 - 0.3)) / 0.3);
+    show(cue, a * (1 - z), `translateY(${(1 - a) * 16}px)`);
+    // the dot pulses at the moment of the action; "Hold" keeps pulsing while held
+    const ring = cue.querySelector('.ring'), dot = cue.querySelector('.dot i:last-child');
+    let p = (t - S.cueAt) / 0.7;
+    if (S.cue === 'Hold' && t > S.cueAt) p = ((t - S.cueAt) % 1.2) / 0.9;
+    if (p >= 0 && p <= 1) { ring.style.transform = `scale(${1 + 1.8 * out3(p)})`; ring.style.opacity = 0.9 * (1 - p); dot.style.transform = `scale(${1 + 0.35 * Math.sin(Math.PI * Math.min(1, p * 2))})`; }
+    else { ring.style.opacity = 0; dot.style.transform = ''; }
+  } else show(cue, 0);
+
+  // ---------- brand mark ----------
+  show($('brand'), inOut(span(t, intro.t1 + 0.2, intro.t1 + 0.8)) * (1 - inOut(span(t, theme.t1 - 0.6, theme.t1 - 0.2))));
+
+  await Promise.all(pending.splice(0));
+  return true;
+}
+</script>
+</body>
+</html>
