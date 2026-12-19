@@ -7,10 +7,10 @@ Design, Anbieter, Stile und Speicherformat kommen aus Unisono (`unisono-desktop`
 ![Install-QR](qr.png)
 
 R1: Creations-Karte → „add via QR code“ → scannen. Adresse:
-`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.0.html`
+`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.1.html`
 
-> Stand 0.1.0: im Browser getestet, auf dem R1 noch nicht. Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
-> Tasten, Speicher und Netz bestätigt; Bildschirm-aus und QR-Scan sind noch offen (siehe unten).
+> Stand 0.1.1: im Browser getestet, auf dem R1 noch nicht. Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
+> Tasten, Speicher und Netz bestätigt, und die Aufnahme läuft bei ausgeschaltetem Bildschirm weiter.
 
 ## Bedienung
 
@@ -35,14 +35,15 @@ Ersetzungen aus Unisono (z. B. „kah geh“ → „KG“) gelten für Roh- und 
 
 ## Keys und Konto
 
-Keys stehen nie im Code, im Repo oder im Install-QR. Drei Wege auf den R1:
+Keys stehen nie im Code, im Repo oder im Install-QR. Zwei Wege auf den R1:
 
 1. **Mit Konto:** Einstellungen → Konto verbinden (E-Mail und Passwort, Google-Login geht in der WebView nicht), dann das
    **Sync-Passwort**. Der R1 entschlüsselt die Keys aus dem Tresor des Kontos wie Unisono Web (PBKDF2 600 000, AES-GCM)
    und holt Fachbegriffe und Ersetzungen. Der entsperrte Schlüssel liegt nur im IndexedDB des R1.
-2. **Ohne Konto, per QR:** In Unisono Web „Mit dem R1 verbinden“ (kommt mit dem Unisono-PR), dann auf dem R1
-   Einstellungen → QR aus Unisono. Der Code enthält Keys, Anbieter-Einstellungen, Fachbegriffe und Ersetzungen.
-3. **Eintippen:** Einstellungen → Key eintippen (OS-Tastatur).
+2. **Eintippen:** Einstellungen → Key eintippen (OS-Tastatur), auch ohne Konto.
+
+Die Anmeldung braucht es nur einmal. Eine Übergabe per QR-Code ist vorerst gestrichen: `BarcodeDetector` lässt die
+Creation abstürzen, und das Kamerabild des R1 steht auf dem Kopf (Gerätetest, `creation/diktat-r1-test`).
 
 Gespeichert wird in `creationStorage.secure` (verschlüsselt auf dem Gerät), Einstellungen in `creationStorage.plain`, im
 Browser `localStorage` (Präfix `diktat_r1_`).
@@ -60,14 +61,16 @@ Mistral, OpenAI …; KI z. B. Anthropic (Standard, Claude Haiku 5.5), OpenAI, Mi
 Nur Anbieter, die der Browser direkt erreicht (CORS); Ollama und eigene Server fehlen, weil sie auf dem R1 nicht
 erreichbar sind. ElevenLabs EU-Endpunkt: nur mit Enterprise-Vertrag, daher `api.elevenlabs.io`.
 
-## Offen nach dem Gerätetest
+## Lange Aufnahmen
 
-- **Bildschirm aus:** In 4 Minuten ging der Bildschirm nicht aus. Ob die Aufnahme bei ausgeschaltetem Bildschirm
-  weiterläuft, steht noch aus. Die App ist auf beides vorbereitet: Stücke alle 10 s, neues Segment beim Einschalten,
-  Lücken werden als Merker „Lücke“ markiert.
-- **QR-Scan:** stürzte in der Testseite 0.1.0 ab (BarcodeDetector auf dem Video). Hier nur jsQR auf kleinen
-  Einzelbildern; Testseite 0.2.0 klärt, was hält.
-- Konto-Kopplung per QR (ohne Passwort-Eingabe) braucht eine Supabase Edge Function und kommt erst nach Freigabe.
+Meetings von 1–2 h: Der Bildschirm darf ausgehen, die Aufnahme läuft weiter (Gerätetest bestätigt). Zur Sicherheit
+gehen alle 10 s Stücke in IndexedDB; stoppt das Mikrofon doch einmal, beginnt beim Zurückkommen ein neues Segment und
+die Lücke wird als Merker „Lücke“ markiert.
+
+## Offen
+
+- Die App selbst auf dem R1 testen (Konto-Anmeldung, Transkription, Speichern im Konto).
+- QR-Übergabe (Keys ohne Konto, Konto-Kopplung) ist vorerst gestrichen, siehe oben.
 
 ## Entwickeln
 
@@ -75,10 +78,9 @@ erreichbar sind. ElevenLabs EU-Endpunkt: nur mit Enterprise-Vertrag, daher `api.
 python3 tools/bundle.py                       # src/index.src.html → index.html + index-v<version>.html
 python3 tools/bundle.py --update ../unisono-desktop   # Unisono-Module neu übernehmen (src/unisono, SOURCE)
 node test/harness.mjs                         # Chromium 240×282, nachgebaute Anbieter und Konto
-FAKE_VIDEO=qr.y4m node test/harness.mjs       # zusätzlich QR über die Kamera
 python3 tools/make_qr.py --title "diktat r1" --description "Diktiergerät, Text ins Unisono-Konto" \
   --url https://luxx1993.github.io/r1-creations/diktat-r1/index-v<version>.html --theme "#1F1C1A"
 ```
 
 `src/unisono/` sind unveränderte Kopien aus `unisono-desktop` (Commit in `src/unisono/SOURCE`). Schriften: Manrope und
-IBM Plex Mono (SIL OFL, `src/fonts/OFL.txt`). jsQR 1.4.0 (Apache 2.0).
+IBM Plex Mono (SIL OFL, `src/fonts/OFL.txt`).

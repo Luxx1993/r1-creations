@@ -104,11 +104,6 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: ro
 .form label { display: block; margin: 8px 0 4px; }
 .note { color: var(--text-secondary); font-size: 12px; line-height: 16px; margin: 6px 0; }
 
-/* QR-Scanner */
-#scan { position: absolute; inset: 0; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 5; }
-#scan.vis { display: flex; }
-#scan video { width: 216px; height: 162px; object-fit: cover; border-radius: var(--radius-md); background: #111; }
-#scanMsg { color: #A9A29A; font-size: 12px; margin: 8px 12px; text-align: center; }
 #toast { position: absolute; left: 10px; right: 10px; bottom: 58px; background: var(--action-primary); color: var(--action-on-primary);
   border-radius: var(--radius-md); padding: 8px 10px; font-size: 12px; line-height: 16px; opacity: 0; transform: translateY(6px);
   transition: opacity .2s var(--ease-out), transform .2s var(--ease-out); pointer-events: none; z-index: 6; }
@@ -163,14 +158,12 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: ro
   <div class="foot"><button class="btn" id="formBack">Zurück</button><button class="btn primary" id="formOk">OK</button></div>
 </section>
 
-<div id="scan"><video id="video" playsinline muted></video><div id="scanMsg">QR-Code vor die Kamera halten</div>
-  <button class="btn" id="scanClose" style="flex:none;width:216px;color:#F2EEE8;box-shadow:inset 0 0 0 1px rgba(242,238,232,.3)">Schließen</button></div>
 <div id="toast"></div>
 
 /*UNISONO*/
 <script>
 'use strict';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.1.1';
 const S = window.Unisono;
 const core = S.dictationCore;
 const IS_R1 = typeof PluginMessageHandler !== 'undefined';
@@ -194,7 +187,7 @@ const BAU_TERMS = ['VOB', 'VOB/B', 'VOB/A', 'HOAI', 'Aufmaß', 'Nachtrag', 'Nach
   'Stundenlohnarbeiten', 'Einheitspreis', 'Pauschalpreis', 'Gewerk', 'Rohbau', 'TGA', 'Brandschutz', 'Baustelleneinrichtung'];
 // Konto: dasselbe Supabase-Projekt wie Unisono Web und diktat (unisono-desktop/js/cloud-config.js, öffentlich).
 const CLOUD = { url: 'https://bmjqvayuezbabuqzcnwn.supabase.co', key: 'sb_publishable_Fhu-ZmklA7P4Up8c0QX-SQ_4j6bhudx' };
-// Anbieter, die auf dem R1 nicht gehen (eigener Rechner) – nur mit eingetragener Adresse aus dem QR-Code.
+// Anbieter auf dem eigenen Rechner (Ollama, eigener Server): vom R1 aus nicht erreichbar.
 const LOCAL_ONLY = ['ollama', 'custom'];
 
 // ─────────────────────────── Speicher ───────────────────────────
@@ -268,7 +261,7 @@ function hasKey(id, list) {
   if (!meta) return false;
   const missing = (meta.settings || []).find((f) => f.required && !S.providerSettings.get(id, f.field));
   if (missing) return false;
-  if (LOCAL_ONLY.includes(id) && !S.providerSettings.get(id, 'baseUrl')) return false;
+  if (LOCAL_ONLY.includes(id)) return false;
   return !!sec.keys[keyIdOf(id)] || !!meta.keyOptional;
 }
 const getKey = (id) => sec.keys[keyIdOf(id)] || '';
@@ -427,8 +420,9 @@ $('listBody').addEventListener('click', (e) => { const el = e.target.closest('.i
 const row = (name, value, attrs) => ({ row: true, html: '<span class="n">' + esc(name) + '</span><span class="v">' + (value || '') + '</span>', ...attrs });
 
 // ─────────────────────────── Aufnahme ───────────────────────────
-// Ein Segment = ein MediaRecorder. Stoppt der R1 das Mikrofon (Bildschirm aus, Hintergrund), nimmt beim Zurückkommen
-// ein neues Segment auf; die Zeit dazwischen ist als Lücke vermerkt. Stücke alle 10 s in IndexedDB.
+// Ein Segment = ein MediaRecorder. Gerätetest: bei ausgeschaltetem Bildschirm läuft die Aufnahme weiter. Stoppt der R1
+// das Mikrofon trotzdem (Hintergrund), nimmt beim Zurückkommen ein neues Segment auf; die Zeit dazwischen ist als Lücke
+// vermerkt. Stücke alle 10 s in IndexedDB.
 const MIME = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
 const R = { on: false, stream: null, rec: null, cur: null, idx: 0, tick: 0, ctx: null, analyser: null, saving: Promise.resolve() };
 const saveRec = (rec) => { R.saving = R.saving.then(() => DB.put('recs', rec)).catch(() => {}); return R.saving; };
@@ -730,7 +724,6 @@ function openSettings(sel) {
   const items = [
     { group: 'Konto' },
     sec.session ? row('Konto', esc(sec.session.user.email), { run: openAccount }) : row('Konto verbinden', 'E-Mail', { run: openLogin }),
-    row('QR aus Unisono', 'scannen', { run: openScan }),
     row('Key eintippen', Object.keys(sec.keys).length + ' Keys', { run: () => openKeyForm() }),
     { group: 'Spracherkennung' },
     row('Anbieter', cfg.engine ? dot(cfg.engine) + esc(engineLabel(cfg.engine)) : 'kein Key', { run: () => { const e = engines(); if (e.length) { cfg.engine = cycle(e, cfg.engine); cfg.model = ''; fixChoices(); saveCfg(); } openSettings(list.sel); } }),
@@ -741,7 +734,7 @@ function openSettings(sel) {
     row('Stil', esc((styles.find((s) => s.id === cfg.style) || styles[1]).name), { run: () => { cfg.style = cycle(styles.map((s) => s.id), cfg.style); saveCfg(); openSettings(list.sel); } }),
     row('KI', S.llms[cfg.llm] ? dot(cfg.llm) + esc(llmLabel(cfg.llm)) : cfg.llm === 'none' ? 'aus' : 'kein Key', { run: () => { const l = llms(); cfg.llm = cycle(['none'].concat(l), cfg.llm); cfg.llmModel = ''; fixChoices(); saveCfg(); openSettings(list.sel); } }),
     row('KI-Modell', esc(S.llms[cfg.llm] ? cfg.llmModel : '–'), { run: () => { const m = llmModelsOf(cfg.llm); if (m.length) { cfg.llmModel = cycle(m, cfg.llmModel); saveCfg(); } openSettings(list.sel); } }),
-    row('Fachbegriffe', glo.terms.length + ' · ' + glo.rules.length + ' Regeln', { run: () => toast(glo.from ? 'Aus ' + glo.from + '. Bearbeiten in Unisono (Fachbegriffe).' : 'Kommen aus dem Konto oder dem QR-Code von Unisono.', 3500) }),
+    row('Fachbegriffe', glo.terms.length + ' · ' + glo.rules.length + ' Regeln', { run: () => toast(glo.from ? 'Aus ' + glo.from + '. Bearbeiten in Unisono (Fachbegriffe).' : 'Kommen aus dem Konto (Unisono › Fachbegriffe).', 3500) }),
     { group: 'Mehr' },
     row('Darstellung', cfg.theme === 'dark' ? 'Dunkel' : 'Hell', { run: () => { cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark'; applyTheme(); saveCfg(); openSettings(list.sel); } }),
     row('Version', 'v' + APP_VERSION + (IS_R1 ? '' : ' · Browser'), { run: () => {} }),
@@ -774,63 +767,13 @@ function openKeyForm(id) {
     title: 'Key eintippen', ok: 'Speichern',
     html: '<label class="label">Anbieter</label><div class="item row" id="kfProv"><span class="n">' + esc(shortLabel(label)) + '</span><span class="v">ändern ›</span></div>'
       + '<label class="label" for="kfKey">API-Key</label><input id="kfKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(sec.keys[keyIdOf(id)] || '') + '">'
-      + '<p class="note">Bequemer: in Unisono am PC „Mit dem R1 verbinden“ und den QR-Code scannen.</p>',
+      + '<p class="note">Bequemer: einmal mit dem Unisono-Konto anmelden, dann kommen alle Keys mit.</p>',
     submit: () => { const v = $('kfKey').value.trim(); if (v) sec.keys[keyIdOf(id)] = v; else delete sec.keys[keyIdOf(id)]; saveSec(); fixChoices(); saveCfg(); toast(v ? 'Key gespeichert.' : 'Key entfernt.'); openSettings(); },
     back: () => openSettings()
   });
   $('kfProv').addEventListener('click', () => openKeyForm(all[(all.indexOf(id) + 1) % all.length]));
 }
 
-// ─────────────────────────── QR aus Unisono ───────────────────────────
-// Inhalt (unisono-desktop „Mit dem R1 verbinden“): {"app":"diktat-r1","v":1,"keys":{…},"set":{…},"terms":"…","rules":[…],"cfg":{…}}
-function applyPayload(text) {
-  let p;
-  try { p = JSON.parse(text); } catch (e) { return toast('Das ist kein Code aus Unisono.'); }
-  if (!p || p.app !== 'diktat-r1') return toast('Das ist kein Code aus Unisono.');
-  if (p.pair) return toast('Verbinden mit dem Konto kommt in der nächsten Version. Bis dahin: Konto › E-Mail.', 4000);
-  const keys = p.keys || {};
-  Object.keys(keys).forEach((id) => { if (typeof keys[id] === 'string' && keys[id]) sec.keys[id] = keys[id]; });
-  const set = p.set || {};
-  Object.keys(set).forEach((id) => Object.keys(set[id] || {}).forEach((f) => { S.providerSettings.set(id, f, set[id][f]); sec.settings[id] = Object.assign({}, sec.settings[id], { [f]: set[id][f] }); }));
-  if (typeof p.terms === 'string' || Array.isArray(p.rules)) {
-    glo = { terms: parseTerms(p.terms || ''), rules: core.sanitizeRules(p.rules || []), from: 'QR-Code' }; saveGlo();
-  }
-  const c = p.cfg || {};
-  ['engine', 'model', 'llm', 'llmModel', 'style'].forEach((k) => { if (typeof c[k] === 'string') cfg[k] = c[k]; });
-  saveSec(); fixChoices(); saveCfg();
-  toast(Object.keys(keys).length + ' Keys übernommen' + (glo.from === 'QR-Code' ? ', ' + glo.terms.length + ' Fachbegriffe.' : '.'), 3500);
-  openSettings();
-}
-const Q = { stream: null, timer: 0, detector: null };
-// Gerätetest 0.1.0: Scannen mit BarcodeDetector direkt auf dem Video ließ die Creation abstürzen. Deshalb hier nur
-// Einzelbilder in ein kleines Canvas und jsQR (reines JavaScript). Welche Variante am R1 hält, klärt Testseite 0.2.0.
-const SCAN = { w: 480, h: 360, side: 400, every: 400 };
-async function openScan() {
-  $('scan').classList.add('vis'); $('scanMsg').textContent = 'Kamera startet …';
-  if (!window.jsQR) await new Promise((res) => { const s = document.createElement('script'); s.src = 'jsqr-1.4.0.js'; s.onload = res; s.onerror = res; document.head.appendChild(s); });
-  if (!window.jsQR) { $('scanMsg').textContent = 'QR-Leser fehlt. Key stattdessen eintippen.'; return; }
-  try { Q.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: SCAN.w }, height: { ideal: SCAN.h }, frameRate: { ideal: 15 } } }); }
-  catch (e) { $('scanMsg').textContent = 'Kamera: ' + (e.name || 'Fehler') + '. Key stattdessen eintippen.'; return; }
-  const v = $('video'); v.srcObject = Q.stream; await v.play().catch(() => {});
-  $('scanMsg').textContent = 'QR-Code aus Unisono vor die Kamera halten';
-  const cv = document.createElement('canvas'); const g = cv.getContext('2d', { willReadFrequently: true });
-  const scan = () => {
-    if (!Q.stream) return;
-    let text = null;
-    try {
-      if (v.videoWidth) {
-        const w = Math.min(SCAN.side, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
-        cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h);
-        const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (r) text = r.data;
-      }
-    } catch (e) {}
-    if (text) { closeScan(); applyPayload(text); return; }
-    Q.timer = setTimeout(scan, SCAN.every);
-  };
-  scan();
-}
-function closeScan() { clearTimeout(Q.timer); if (Q.stream) Q.stream.getTracks().forEach((t) => t.stop()); Q.stream = null; $('video').srcObject = null; $('scan').classList.remove('vis'); }
-$('scanClose').addEventListener('click', closeScan);
 $('recMark').addEventListener('click', () => { addMarker(); });
 $('recStop').addEventListener('click', () => { stopRecording(); });
 
@@ -959,7 +902,7 @@ function openVault() {
       $('formOk').textContent = '…';
       try {
         const r = await Cloud.unlock(pw);
-        if (r.none) { toast('Im Konto liegen keine Keys. QR-Code aus Unisono nutzen.', 4000); return openSettings(); }
+        if (r.none) { toast('Im Konto liegen keine Keys. In Unisono unter Konto und Sync › API-Keys ablegen oder hier eintippen.', 4500); return openSettings(); }
         if (r.wrong) { $('formOk').textContent = 'Entsperren'; return toast('Sync-Passwort falsch.'); }
         toast(r.n + ' Keys übernommen.'); openSettings(); runQueue();
       } catch (e) { $('formOk').textContent = 'Entsperren'; toast(explain(e), 4000); }
@@ -1002,7 +945,6 @@ let lastClick = 0, lastLongEnd = 0;
 function toggleRecording() { R.on ? stopRecording() : startRecording(); }
 window.addEventListener('sideClick', () => {
   const t = Date.now(); if (t - lastClick < 600 || t - lastLongEnd < 600) return; lastClick = t;
-  if ($('scan').classList.contains('vis')) return closeScan();
   if (R.on) return stopRecording();
   if (screen === 'list') return runList();
   if (screen === 'form') return form.submit();
@@ -1011,7 +953,6 @@ window.addEventListener('sideClick', () => {
 // Lang drücken: während der Aufnahme ein Merker, sonst Einstellungen bzw. zurück.
 window.addEventListener('longPressStart', () => {
   if (R.on) return addMarker();
-  if ($('scan').classList.contains('vis')) return closeScan();
   if (screen === 'home') return openSettings();
   if (screen === 'list' && list.back) return list.back();
   if (screen === 'form') return form.back();

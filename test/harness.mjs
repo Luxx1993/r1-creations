@@ -3,9 +3,8 @@
  * Unisono account (Supabase REST) whose key vault is made with Unisono's own key-vault-core.js.
  *
  *   node test/harness.mjs
- *   FAKE_VIDEO=/path/qr.y4m node test/harness.mjs   (camera shows that video; see test/make-qr-video.sh)
  *
- * Covers: no keys → hint, keys from the Unisono QR payload, record → ElevenLabs → Anthropic → result, raw/clean
+ * Covers: no keys → hint, keys typed on the R1, record → ElevenLabs → Anthropic → result, raw/clean
  * toggle, replacements from the account glossary, login + vault unlock (real AES-GCM/PBKDF2), note → dictations
  * row, talk with speakers → transcripts row, network failure → waits and retries, recording while another one is
  * processed, last 10 recordings kept, wheel and side button, no overflow, no page errors. Screenshots → screenshots/.
@@ -49,7 +48,6 @@ const check = (ok, name, extra = '') => { console.log((ok ? 'ok   ' : 'FAIL ') +
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const args = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'];
-if (process.env.FAKE_VIDEO) args.push('--use-file-for-fake-video-capture=' + process.env.FAKE_VIDEO);
 const browser = await chromium.launch({ args });
 const ctx = await browser.newContext({ viewport: { width: 240, height: 282 }, deviceScaleFactor: 2 });
 const page = await ctx.newPage();
@@ -110,16 +108,15 @@ check(await page.evaluate(() => Object.keys(Unisono.apis).length >= 15 && Object
   await page.evaluate(() => Object.keys(Unisono.apis).length + ' STT / ' + Object.keys(Unisono.llms).length + ' KI'));
 await page.screenshot({ path: path.join(SHOTS, 'start.png') });
 
-// ── Keys from the Unisono QR payload (camera if a fake video is given, else the payload directly) ──
-const payload = { app: 'diktat-r1', v: 1, keys: { elevenlabs: 'el-qr', anthropic: 'an-qr' }, terms: 'Aufmaß Müller\nHOAI', rules: [{ from: 'kah geh', to: 'KG' }], cfg: { engine: 'elevenlabs', model: 'scribe_v3', llm: 'anthropic', llmModel: 'claude-haiku-5-5', style: 'cleanup' } };
-if (process.env.FAKE_VIDEO) {
-  await page.evaluate(() => openScan());
-  await page.waitForFunction(() => !document.getElementById('scan').classList.contains('vis'), null, { timeout: 15000 }).catch(() => {});
-  check(await page.evaluate(() => sec.keys.elevenlabs === 'el-qr'), 'QR scanned with the camera: keys taken over');
-} else {
-  await page.evaluate((p) => applyPayload(JSON.stringify(p)), payload);
+// ── Keys typed on the R1 (key form); glossary as it comes from the account ──
+await page.evaluate(() => openSettings());
+for (const [id, key] of [['elevenlabs', 'el-typed'], ['anthropic', 'an-typed']]) {
+  await page.evaluate((i) => openKeyForm(i), id);
+  await page.fill('#kfKey', key); await page.click('#formOk'); await sleep(200);
 }
-check(await page.evaluate(() => sec.keys.elevenlabs === 'el-qr' && glo.terms.length === 2 && glo.rules.length === 1), 'QR payload: keys, terms and rules');
+check(await page.evaluate(() => sec.keys.elevenlabs === 'el-typed' && sec.keys.anthropic === 'an-typed' && cfg.engine === 'elevenlabs' && cfg.llm === 'anthropic'), 'keys typed: ElevenLabs and Anthropic chosen');
+await page.evaluate(() => { glo = { terms: ['Aufmaß Müller', 'HOAI'], rules: core.sanitizeRules([{ from: 'kah geh', to: 'KG' }]), from: 'Test' }; cfg.model = 'scribe_v3'; cfg.llmModel = 'claude-haiku-5-5'; });
+check(await page.evaluate(() => !document.getElementById('scan') && typeof openScan === 'undefined'), 'no QR scanner (dropped for now)');
 await page.screenshot({ path: path.join(SHOTS, 'settings.png') });
 await page.evaluate(() => show('home'));
 
@@ -134,7 +131,7 @@ await sleep(700);
 await fire('sideClick');
 await page.waitForFunction(() => screen === 'result', null, { timeout: 15000 });
 const el = calls.find((c) => c.to === 'elevenlabs'); const an = calls.find((c) => c.to === 'anthropic');
-check(el && el.key === 'el-qr' && el.lang === 'de' && el.model === 'scribe_v3' && !el.diarize, 'ElevenLabs: key, scribe_v3, de, no speakers', JSON.stringify(el));
+check(el && el.key === 'el-typed' && el.lang === 'de' && el.model === 'scribe_v3' && !el.diarize, 'ElevenLabs: key, scribe_v3, de, no speakers', JSON.stringify(el));
 check(an && an.model === 'claude-haiku-5-5' && /HOAI/.test(an.system) && /Aufmaß Müller/.test(an.system) && /<diktat>|diktat/.test(an.system), 'Anthropic: Haiku 5.5, prompt with Bau terms and own terms');
 check(/Der KG 300 Nachtrag/.test(await text('resText')), 'cleaned text with replacement kah geh → KG', await text('resText'));
 await page.screenshot({ path: path.join(SHOTS, 'result.png') });
