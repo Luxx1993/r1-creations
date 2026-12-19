@@ -44,7 +44,7 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--i
 </head>
 <body>
 <div id="stage">
-  <div id="marquee" class="layer"><div class="lab" style="top:104px">Transcription</div><div class="row" id="m1" style="top:138px"></div>
+  <div id="marquee" class="layer"><div class="lab" style="top:156px">Transcription</div><div class="row" id="m1" style="top:190px"></div>
     <div class="lab" style="top:842px">Clean-up</div><div class="row" id="m2" style="top:876px"></div></div>
   <img id="clip" class="layer" alt="">
   <div id="dev" class="layer"><img id="sA" alt=""><img id="sB" alt=""></div>
@@ -240,7 +240,7 @@ async function render(t) {
     // the dot pulses at the moment of the action; "Hold" keeps pulsing while held
     const ring = cue.querySelector('.ring'), dot = cue.querySelector('.dot i:last-child');
     let p = (t - S.cueAt) / 0.7;
-    if (S.cue === 'Hold' && t > S.cueAt) p = ((t - S.cueAt) % 1.2) / 0.9;
+    if (S.id === 'record' && t > S.cueAt) p = ((t - S.cueAt) % 1.2) / 0.9;
     if (p >= 0 && p <= 1) { ring.style.transform = `scale(${1 + 1.8 * out3(p)})`; ring.style.opacity = 0.9 * (1 - p); dot.style.transform = `scale(${1 + 0.35 * Math.sin(Math.PI * Math.min(1, p * 2))})`; }
     else { ring.style.opacity = 0; dot.style.transform = ''; }
   } else show(cue, 0);

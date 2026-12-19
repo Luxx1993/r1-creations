@@ -33,10 +33,10 @@
       "id": "process",
       "t0": 13.2,
       "t1": 16.8,
-      "cue": "Let go",
+      "cue": "Hold",
       "cueSub": "side button",
       "cueAt": 13.6,
-      "caption": "Let go. It transcribes.",
+      "caption": "Hold again to stop. It transcribes.",
       "screens": [[13.7, "06-processing"]]
     },
     {
@@ -63,7 +63,7 @@
       "t0": 31.2,
       "t1": 36.0,
       "cue": "Tap",
-      "cueSub": "screen",
+      "cueSub": "Copy",
       "cueAt": 31.8,
       "caption": "Copy it now, or find it later.",
       "screens": [[31.2, "07-note-clean"], [31.9, "09-copied"], [34.0, "11-history"]]
@@ -95,7 +95,7 @@
       "subs": [[48.0, "With speakers and timestamps."]],
       "clip": "web-convo",
       "map": [[0, 0.9], [3.6, 4.6], [6.0, 7.6]],
-      "zoom": [[0, 1.5, 1140, 400], [1.2, 1.5, 1140, 560], [3.7, 1.5, 1140, 560], [4.3, 1.2, 1120, 560]]
+      "zoom": [[0, 1.5, 1140, 400], [1.2, 1.5, 1140, 560], [3.7, 1.5, 1140, 560], [4.3, 1.0, 960, 540]]
     },
     {
       "id": "keys",
@@ -118,7 +118,7 @@
       "t0": 60.0,
       "t1": 66.0,
       "clip": "r1-end",
-      "map": [[0, 0], [6.0, 5.97]]
+      "map": [[0, 0.6], [5.4, 5.97], [6.0, 5.97]]
     }
   ],
   "providers": {

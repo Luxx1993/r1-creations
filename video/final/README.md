@@ -12,8 +12,9 @@ und Ton.
   Schlüssel und Theme, Schlussakkord auf der Endkarte. Effekte: Klick bei Tastendruck, Ticks beim Scrollrad, Ping
   wenn eine Notiz ankommt, Rauschen bei Übergängen.
 - `prep.py`: macht aus den Clips JPG-Bilder (30 fps) und stellt den Einstellungs-Screen frei (für das Laufband).
-- `render.mjs`: rendert alle Bilder in Chromium (4 Seiten parallel), mischt Musik und Effekte (-14 LUFS) und schreibt
-  `out/diktat-r1.mp4`.
+- `render.mjs`: rendert alle Bilder in Chromium (4 Seiten parallel), mischt Musik und Effekte mit einer festen,
+  gemessenen Verstärkung (Ziel -14 LUFS, Spitzen mindestens 3 dB unter Vollaussteuerung; ergibt -15 LUFS, -2,3 dBTP)
+  und schreibt `out/diktat-r1.mp4`.
 
 ```bash
 cd video/final
@@ -23,7 +24,12 @@ python3 prep.py --web ../web/out --android ../android/out
 python3 music.py out
 node render.mjs                         # out/diktat-r1.mp4
 node render.mjs --frames 7,28.5,44      # einzelne Bilder nach out/check/ zum Prüfen
+node render.mjs --mux                   # nur Ton neu mischen, Bilder vom letzten Lauf
 ```
 
 Namensnennung in der Videobeschreibung: „R1 3D model: Rabbit R1 | AI by ItsKevin, CC BY 4.0“ (steht auch auf der
 Endkarte).
+
+**Stimmigkeit:** R1 und Unisono Web zeigen dieselben Aufnahmen. `test/story.mjs` stellt die Uhr des R1 auf 14:38 UTC
+und nutzt dieselben Gesprächsdaten wie `video/web/capture.mjs` (0:31, Sprecher B ab 0:08, Merker bei 0:17). Wer die Texte
+ändert, ändert sie in beiden Skripten.

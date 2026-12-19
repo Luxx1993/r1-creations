@@ -30,11 +30,22 @@ const TALK = [
   ['A', "Okay, let's start with the launch date. Are we still on track for the fifteenth?"],
   ['B', 'Mostly. The app is ready, the website needs two more days.'],
   ['A', 'Then we keep the fifteenth and move the newsletter to the sixteenth.'],
-  ['B', "Works for me. I'll tell the design team today."]
+  ['B', "Fine. I'll tell the printer and update the plan today."]
 ];
+// Start and end of each turn in seconds, and the clock: the same as in the Unisono Web capture (video/web/capture.mjs),
+// so R1 and Unisono show the same recording (14:38, 0:31, Speaker B at 0:08, marker at 0:17).
+const TURNS = [[0, 8.4], [8.4, 17.9], [17.9, 24.6], [24.6, 31.2]];
+const CLOCK = new Date(); CLOCK.setUTCHours(14, 38, 2, 0);
 
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext({ viewport: { width: 240, height: 282 }, deviceScaleFactor: 2 });
+const ctx = await browser.newContext({ viewport: { width: 240, height: 282 }, deviceScaleFactor: 2, timezoneId: 'UTC' });
+// The page's clock starts at 14:38:02 UTC today and runs normally from there
+await ctx.addInitScript((target) => {
+  const R = Date, off = target - R.now();
+  function D(...a) { if (!new.target) return new R(R.now() + off).toString(); return a.length ? new R(...a) : new R(R.now() + off); }
+  D.prototype = R.prototype; D.now = () => R.now() + off; D.parse = R.parse; D.UTC = R.UTC;
+  window.Date = D;
+}, CLOCK.getTime());
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
 const json = (route, body) => route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 let slow = 0;
@@ -43,11 +54,14 @@ await ctx.route('https://api.elevenlabs.io/**', async (route) => {
   await sleep(slow);
   const diarize = /name="diarize"\r\n\r\ntrue/.test(route.request().postData() || '');
   if (!diarize) return json(route, { text: NOTE_RAW, words: [] });
-  const words = []; let t = 0;
-  for (const [spk, text] of TALK) for (const w of text.split(' ')) {
-    words.push({ text: w, type: 'word', start: t, end: t + 0.3, speaker_id: 'speaker_' + (spk === 'A' ? 0 : 1) });
-    words.push({ text: ' ', type: 'spacing', start: t + 0.3, end: t + 0.35, speaker_id: 'speaker_' + (spk === 'A' ? 0 : 1) }); t += 0.4;
-  }
+  const words = [];
+  TALK.forEach(([spk, text], i) => {
+    const ws = text.split(' '), [a, b] = TURNS[i], d = (b - a) / ws.length, id = 'speaker_' + (spk === 'A' ? 0 : 1);
+    ws.forEach((w, j) => {
+      words.push({ text: w, type: 'word', start: a + j * d, end: a + j * d + d * 0.8, speaker_id: id });
+      words.push({ text: ' ', type: 'spacing', start: a + j * d + d * 0.8, end: a + (j + 1) * d, speaker_id: id });
+    });
+  });
   json(route, { text: TALK.map((x) => x[1]).join(' '), words });
 });
 await ctx.route('https://api.anthropic.com/**', async (route) => {
@@ -80,7 +94,7 @@ await shot('01-first-start');
 // 2 Keys arrive (as after "Connect account"), a signed-in look
 await p.evaluate(() => {
   sec.keys = { elevenlabs: 'demo', anthropic: 'demo' };
-  sec.session = { user: { id: 'demo' }, access_token: 'demo', expires_at: Date.now() / 1000 + 3600 };
+  sec.session = { user: { id: 'demo' }, access_token: 'demo', expires_at: Date.now() + 3600 * 1000 };
   cfg.engine = 'elevenlabs'; cfg.model = 'scribe_v3'; cfg.llm = 'anthropic'; cfg.llmModel = 'claude-haiku-5-5';
   fixChoices(); show('home'); renderHome();
 });
@@ -116,8 +130,8 @@ await p.screenshot({ path: path.join(OUT, '09-copied.png') }); console.log('wrot
 // 10 A meeting as a conversation
 slow = 300;
 await p.evaluate(() => { cfg.kind = 'talk'; show('home'); }); await sleep(600);
-await fire('longPressStart'); await fire('longPressEnd'); await sleep(2400);
-await fire('sideClick'); await sleep(800);
+await fire('longPressStart'); await fire('longPressEnd'); await sleep(17900);
+await fire('sideClick'); await sleep(13300);   // marker at 0:17, stop at 0:31
 await fire('longPressStart'); await fire('longPressEnd');
 await p.waitForFunction(() => screen === 'result' && document.getElementById('resTitle').textContent === 'Conversation', null, { timeout: 20000 });
 await p.evaluate(() => { current.sync = 'done'; renderResult(); });
@@ -129,7 +143,9 @@ await shot('10-conversation-b');
 await p.evaluate(() => { cfg.kind = 'auto'; show('home'); }); await sleep(600);
 await fire('scrollDown'); await sleep(400);
 await shot('11-history');
-// 12 Light theme start
+// 12 Start after the recordings, dark and light (the video's theme wipe goes from one to the other)
+await p.evaluate(() => { show('home'); renderHome(); }); await sleep(500);
+await shot('12-dark');
 await p.evaluate(() => { cfg.theme = 'light'; applyTheme(); show('home'); renderHome(); }); await sleep(500);
 await shot('12-light');
 

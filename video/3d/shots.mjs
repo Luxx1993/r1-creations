@@ -26,7 +26,7 @@ const scenes = {
       tx: lerp(0, SC, k3), ty: lerp(0.17, 0, k3), press, screen: t >= 2.75 ? 1 : 0 };
   } },
   // 2 s: the one light-mode moment: close-up, light theme wipes in from the top, holds
-  theme: { dur: 2, screens: [SHOT('02-ready'), SHOT('12-light')], pose(t) {
+  theme: { dur: 2, screens: [SHOT('12-dark'), SHOT('12-light')], pose(t) {
     return { ...CLOSE, screen: 0, to: 1, wipe: seg(t, 0.3, 0.9) };
   } },
   // 6 s: dark end card, the R1 slides in from the left and ends turned 10° towards the QR on the right
