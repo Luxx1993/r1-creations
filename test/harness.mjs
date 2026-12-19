@@ -120,15 +120,15 @@ check(await page.evaluate(() => !document.getElementById('scan') && typeof openS
 await page.screenshot({ path: path.join(SHOTS, 'settings.png') });
 await page.evaluate(() => show('home'));
 
-// ── Note: side button → record → stop → ElevenLabs → Anthropic → result ──
-await fire('sideClick'); await sleep(50); await fire('sideClick');   // double click must not stop at once
+// ── Note: long press → record → short = marker → long = stop → ElevenLabs → Anthropic → result ──
+await fire('longPressStart'); await sleep(50); await fire('longPressStart'); await fire('longPressEnd');   // repeated start must not stop at once
 await page.waitForTimeout(2600);
-check(await page.evaluate(() => R.on), 'side button starts recording (double click ignored)');
+check(await page.evaluate(() => R.on), 'long press starts recording (repeat ignored)');
 await page.screenshot({ path: path.join(SHOTS, 'recording.png') });
-await fire('longPressStart'); await fire('longPressEnd');
-check(await page.evaluate(() => R.cur.markers.length === 1), 'long press while recording = marker');
+await fire('sideClick'); await sleep(50); await fire('sideClick');   // double click = one marker
+check(await page.evaluate(() => R.on && R.cur.markers.length === 1), 'short press while recording = one marker, keeps recording');
 await sleep(700);
-await fire('sideClick');
+await fire('longPressStart'); await fire('longPressEnd');
 await page.waitForFunction(() => screen === 'result', null, { timeout: 15000 });
 const el = calls.find((c) => c.to === 'elevenlabs'); const an = calls.find((c) => c.to === 'anthropic');
 check(el && el.key === 'el-typed' && el.lang === 'de' && el.model === 'scribe_v3' && !el.diarize, 'ElevenLabs: key, scribe_v3, de, no speakers', JSON.stringify(el));
@@ -164,7 +164,7 @@ check(calls.some((c) => c.to === 'dictations' && /merge-duplicates/.test(c.prefe
 // ── Talk with speakers → transcripts ──
 await page.evaluate(() => { cfg.kind = 'talk'; show('home'); });
 await sleep(700);
-await fire('sideClick'); await page.waitForTimeout(2500); await fire('sideClick');
+await fire('longPressStart'); await fire('longPressEnd'); await page.waitForTimeout(2500); await fire('longPressStart'); await fire('longPressEnd');
 await page.waitForFunction(() => screen === 'result' && document.getElementById('resTitle').textContent === 'Gespräch', null, { timeout: 15000 });
 check(calls.filter((c) => c.to === 'elevenlabs').pop().diarize === true, 'talk: speakers requested from ElevenLabs');
 check(/Sprecher A/.test(await text('resText')) && /Sprecher B/.test(await text('resText')), 'talk: speaker labels shown');
@@ -178,7 +178,7 @@ check(/Im Konto/.test(await text('resStatus')), 'result says: saved in the accou
 await page.evaluate(() => { cfg.kind = 'note'; show('home'); });
 elevenMode = 'down';
 await sleep(700);
-await fire('sideClick'); await page.waitForTimeout(2000); await fire('sideClick');
+await fire('longPressStart'); await fire('longPressEnd'); await page.waitForTimeout(2000); await fire('longPressStart'); await fire('longPressEnd');
 await waitLatest((r) => ['error', 'done'].includes(r.status));
 const failedRec = await page.evaluate(async () => (await DB.all('recs')).sort((a, b) => b.start - a.start)[0]);
 check(failedRec.status === 'error' && failedRec.retry && /Verbindung|Netz/.test(failedRec.error), 'no connection: clear message, kept for retry', failedRec.error);
@@ -197,9 +197,12 @@ const sel0 = await page.evaluate(() => list.sel); await fire('scrollDown');
 check(await page.evaluate((s) => list.sel === s + 1, sel0), 'wheel moves the selection');
 await page.screenshot({ path: path.join(SHOTS, 'history.png') });
 await fire('longPressStart'); await fire('longPressEnd');
-check(await screenNow() === 'home', 'long press = back');
+check(await screenNow() === 'home', 'long press in a list = back');
 await sleep(700);
-await fire('sideClick'); await sleep(700); await page.evaluate(() => { R.cur.start = Date.now() - 300; }); await fire('sideClick');
+await fire('sideClick'); await sleep(300);
+check(await screenNow() === 'list' && /Einstellungen/.test(await text('listTitle')), 'short press on start opens the settings');
+await page.evaluate(() => show('home')); await sleep(700);
+await fire('longPressStart'); await fire('longPressEnd'); await sleep(700); await page.evaluate(() => { R.cur.start = Date.now() - 300; }); await fire('longPressStart'); await fire('longPressEnd');
 await page.waitForFunction(() => !busy && /zu kurz/.test(document.getElementById('homeLine').textContent), null, { timeout: 8000 }).catch(() => {});
 check(/zu kurz/.test(await text('homeLine')), 'too short recording: message');
 

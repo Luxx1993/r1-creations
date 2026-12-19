@@ -7,21 +7,21 @@ Design, Anbieter, Stile und Speicherformat kommen aus Unisono (`unisono-desktop`
 ![Install-QR](qr.png)
 
 R1: Creations-Karte → „add via QR code“ → scannen. Adresse:
-`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.1.html`
+`https://luxx1993.github.io/r1-creations/diktat-r1/index-v0.1.2.html`
 
-> Stand 0.1.1: im Browser getestet, auf dem R1 noch nicht. Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
+> Stand 0.1.2: im Browser getestet, auf dem R1 noch nicht. Der Gerätetest (`creation/diktat-r1-test`) hat Aufnahme,
 > Tasten, Speicher und Netz bestätigt, und die Aufnahme läuft bei ausgeschaltetem Bildschirm weiter.
 
 ## Bedienung
 
 | Taste | Start | Aufnahme | Listen | Ergebnis |
 | --- | --- | --- | --- | --- |
-| Seitentaste kurz | Aufnahme starten | Stopp | Auswahl öffnen | neue Aufnahme |
-| Lang drücken | Einstellungen | Merker setzen | zurück | zurück |
+| Lang drücken | Aufnahme starten | Stopp | zurück | neue Aufnahme |
+| Seitentaste kurz | Einstellungen | Merker setzen | Auswahl öffnen | zurück |
 | Scrollrad | runter = Verlauf | – | Auswahl bewegen | Text scrollen |
 | Touch | Kugel = Start, Verlauf, Einstellungen | Merker, Stopp | antippen | Aufräumen/Roh, Kopieren, Neu, Mehr |
 
-Ein Doppelklick (zwei `sideClick` in ~50 ms) wird ignoriert. Während eine Aufnahme verarbeitet wird, kann schon die
+Ein Doppelklick (zwei `sideClick` in ~50 ms) zählt als ein Klick, also ein Merker. Während eine Aufnahme verarbeitet wird, kann schon die
 nächste laufen; sie wartet dann in der Schlange.
 
 ## Notiz und Gespräch

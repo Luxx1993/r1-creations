@@ -14,8 +14,8 @@
   index-v<Version>.html. Die Anbieter-Aufrufe, Stile, Ersetzungen, der Schlüssel-Tresor und das Archivformat sind
   damit dieselben wie in Unisono; hier steht nur, was der R1 anders macht.
 
-  Bedienung: Seitentaste kurz = Aufnahme starten/stoppen (in Listen: Auswahl ausführen), lang = während der Aufnahme
-  ein Merker, sonst Einstellungen bzw. zurück. Scrollrad = scrollen bzw. Auswahl. Alles auch per Touch.
+  Bedienung: Seitentaste lang = Aufnahme starten/stoppen, kurz = während der Aufnahme ein Merker, sonst Einstellungen
+  (Start), Auswahl ausführen (Listen) bzw. zurück. Scrollrad = scrollen bzw. Auswahl. Alles auch per Touch.
 -->
 <style>
 /*FONTS*/
@@ -119,7 +119,7 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: ro
   <div class="center">
     <button id="orb" aria-label="Aufnahme starten"></button>
     <div id="timer" style="display:none">0:00</div>
-    <div class="line" id="homeLine">Seitentaste kurz drücken</div>
+    <div class="line" id="homeLine">Seitentaste lang drücken</div>
     <div class="chips" id="homeChips"></div>
   </div>
   <div class="foot rec-only">
@@ -163,7 +163,7 @@ svg.ic { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: ro
 /*UNISONO*/
 <script>
 'use strict';
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.1.2';
 const S = window.Unisono;
 const core = S.dictationCore;
 const IS_R1 = typeof PluginMessageHandler !== 'undefined';
@@ -394,7 +394,7 @@ function show(name) {
 let toastTimer = 0;
 function toast(text, ms) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 2600); }
 
-// Liste mit Auswahl: Scrollrad bewegt die Auswahl, Seitentaste oder Antippen führt sie aus, lang drücken = zurück.
+// Liste mit Auswahl: Scrollrad bewegt die Auswahl, Seitentaste kurz oder Antippen führt sie aus, lang drücken = zurück.
 function openList(def) {
   list = Object.assign({ sel: 0, meta: '' }, def);
   $('listTitle').textContent = list.title; $('listMeta').textContent = list.meta;
@@ -505,7 +505,7 @@ function renderRecording() {
   const ms = Date.now() - R.cur.start;
   $('s-home').classList.add('rec'); $('timer').style.display = ''; $('timer').textContent = fmtDur(ms);
   const kind = cfg.kind === 'auto' ? (ms >= TALK_FROM_MS ? 'Gespräch' : 'Notiz') : cfg.kind === 'talk' ? 'Gespräch' : 'Notiz';
-  $('homeLine').textContent = kind + (R.cur.markers.length ? ' · ' + R.cur.markers.length + ' Merker' : '') + ' · kurz drücken = Stopp';
+  $('homeLine').textContent = kind + ' · ' + (R.cur.markers.length ? R.cur.markers.length + ' Merker' : 'kurz = Merker') + ' · lang = Stopp';
 }
 // Nur die letzten 10 Aufnahmen behalten (Audio und Eintrag); laufende und wartende bleiben.
 async function pruneRecordings() {
@@ -712,7 +712,7 @@ async function openHistory() {
       + '<div class="v">' + esc(r.result ? (r.kind === 'talk' ? r.result.raw : r.result.text) : r.error || '') + '</div>',
     run: () => (r.status === 'done' ? openResult(r) : openMore(r))
   }));
-  openList({ title: 'Verlauf', meta: all.length + ' von ' + KEEP_RECORDINGS, items, empty: 'Noch keine Aufnahmen. Seitentaste kurz drücken.', back: () => show('home') });
+  openList({ title: 'Verlauf', meta: all.length + ' von ' + KEEP_RECORDINGS, items, empty: 'Noch keine Aufnahmen. Seitentaste lang drücken.', back: () => show('home') });
 }
 
 // ─────────────────────────── Einstellungen ───────────────────────────
@@ -929,7 +929,7 @@ async function renderHome() {
   $('s-home').classList.remove('rec'); $('timer').style.display = 'none';
   if (!busy) {
     fixChoices();
-    $('homeLine').textContent = !cfg.engine ? 'Erst Keys einrichten: Einstellungen' : 'Seitentaste kurz drücken';
+    $('homeLine').textContent = !cfg.engine ? 'Erst Keys einrichten: Einstellungen' : 'Seitentaste lang drücken';
   }
   const dot = (id) => '<span><i class="dot" style="--pk:' + (PROVIDER_DOT[id] || 'var(--text-tertiary)') + '"></i>';
   $('homeChips').innerHTML = cfg.engine ? dot(cfg.engine) + esc(engineLabel(cfg.engine)) + '</span>' + (S.llms[cfg.llm] && cfg.style !== core.RAW_STYLE_ID ? dot(cfg.llm) + esc(llmLabel(cfg.llm)) + '</span>' : '') : '';
@@ -939,24 +939,26 @@ async function renderHome() {
 }
 
 // ─────────────────────────── Tasten ───────────────────────────
-// Seitentaste kurz: Aufnahme starten/stoppen; in Listen die Auswahl ausführen. Ein Doppelklick kommt als zwei
-// sideClick in ~50 ms (docs/r1-creations.md §3.7): der zweite wird ignoriert.
-let lastClick = 0, lastLongEnd = 0;
+// Seitentaste kurz: während der Aufnahme ein Merker; auf dem Start die Einstellungen, in Listen die Auswahl ausführen,
+// im Ergebnis zurück zum Start. Ein Doppelklick kommt als zwei sideClick in ~50 ms (docs/r1-creations.md §3.7): der
+// zweite wird ignoriert, ebenso ein sideClick direkt nach einem langen Druck.
+let lastClick = 0, lastLong = 0, lastLongEnd = 0;
 function toggleRecording() { R.on ? stopRecording() : startRecording(); }
 window.addEventListener('sideClick', () => {
   const t = Date.now(); if (t - lastClick < 600 || t - lastLongEnd < 600) return; lastClick = t;
-  if (R.on) return stopRecording();
+  if (R.on) return addMarker();
   if (screen === 'list') return runList();
   if (screen === 'form') return form.submit();
-  startRecording();
-});
-// Lang drücken: während der Aufnahme ein Merker, sonst Einstellungen bzw. zurück.
-window.addEventListener('longPressStart', () => {
-  if (R.on) return addMarker();
   if (screen === 'home') return openSettings();
+  show('home');
+});
+// Lang drücken: Aufnahme starten oder stoppen (Start und Ergebnis); in Listen und Formularen zurück.
+window.addEventListener('longPressStart', () => {
+  const t = Date.now(); if (t - lastLong < 600) return; lastLong = t;
+  if (R.on) return stopRecording();
   if (screen === 'list' && list.back) return list.back();
   if (screen === 'form') return form.back();
-  show('home');
+  startRecording();
 });
 window.addEventListener('longPressEnd', () => { lastLongEnd = Date.now(); });
 function wheel(dir) {
