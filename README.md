@@ -74,8 +74,9 @@ die bekannten Meldungen werden übersetzt (`MODULE_EN`).
 
 ## Anbieter
 
-Alle Unisono-Anbieter mit eigenem Key: Spracherkennung z. B. ElevenLabs (Standard, `scribe_v3`), Gladia, AssemblyAI,
-Mistral, OpenAI …; KI z. B. Anthropic (Standard, Claude Haiku 5.5), OpenAI, Mistral, Gemini, Cerebras … oder „aus“.
+Alle Unisono-Anbieter mit eigenem Key: Spracherkennung z. B. ElevenLabs Scribe, OpenAI, AssemblyAI Universal, Deepgram
+Nova, Gladia Solaria, Mistral Voxtral, Google Gemini …; KI z. B. Claude (Anthropic), GPT (OpenAI), Gemini, Mistral und
+viele weitere über OpenRouter … oder „aus“.
 Nur Anbieter, die der Browser direkt erreicht (CORS); Ollama und eigene Server fehlen, weil sie auf dem R1 nicht
 erreichbar sind. Microsoft Azure geht, wenn der Endpunkt im Konto steht. KI-Modelle: die festen aus Unisono plus die
 Liste des Anbieters, live geladen wie in Unisono (OpenRouter, Together AI, DeepInfra, OpenAI …); Auswahl in einer

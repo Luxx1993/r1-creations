@@ -56,17 +56,18 @@ in Settings › Language.
 
 You bring your own API keys. The creation calls the providers directly from the R1; there is no server in between.
 
-- **Speech to text:** ElevenLabs (default, Scribe v3), AssemblyAI, Gladia, Mistral, OpenAI, Deepgram and others.
-- **Clean-up AI:** Anthropic (default, Claude Haiku 5.5), OpenAI, Mistral, Gemini, Cerebras, OpenRouter and others,
-  or off.
+- **Speech to text:** ElevenLabs Scribe, OpenAI, AssemblyAI Universal, Deepgram Nova, Gladia Solaria, Mistral Voxtral,
+  Google Gemini and more.
+- **Clean-up AI:** Claude (Anthropic), GPT (OpenAI), Gemini (Google), Mistral, and many more models through OpenRouter
+  and others, or off.
 
 Only providers a browser can reach directly (CORS) are listed. Local servers such as Ollama are not reachable from the R1.
 
 How the keys get onto the R1:
 
 1. **From your account (recommended):** set up your keys once in Unisono Web, then sign in on the R1 (see above).
-2. **Type them:** Settings › Type a key, on the R1 keyboard. One ElevenLabs key and one Anthropic key are enough to
-   start. Without an account the text stays on the R1.
+2. **Type them:** Settings › Type a key, on the R1 keyboard. One key for speech to text and one for the AI are enough
+   to start. Without an account the text stays on the R1.
 
 Keys are stored in the R1's encrypted storage (`creationStorage.secure`). They are never in the code, the repository or
 the install QR, and the screen never shows them.
