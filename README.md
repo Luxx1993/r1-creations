@@ -2,8 +2,10 @@
 
 Deutsch · [English](README.en.md)
 
-Taschen-Diktiergerät auf dem Rabbit R1: aufnehmen, in der Cloud transkribieren, mit KI aufräumen und **nur den Text** im
-Unisono-Konto speichern. Weiterbearbeiten und kopieren in Unisono Web oder der Android-App diktat.
+**Die R1-Erweiterung zu diktat.** Taschen-Diktiergerät auf dem Rabbit R1: aufnehmen, in der Cloud transkribieren, mit
+KI aufräumen und **nur den Text** im Unisono-Konto speichern. Weiterbearbeiten und kopieren in
+[Unisono Web](https://unisono-app-seven.vercel.app/) oder der Android-App [diktat](https://github.com/Luxx1993/unisono-diktat).
+Ohne Konto geht es auch (Keys eintippen), dann bleibt der Text auf dem R1.
 Design, Anbieter, Stile und Speicherformat kommen aus Unisono (`unisono-desktop`), die Welle aus dem diktat-Icon.
 
 ![Install-QR](qr.png)

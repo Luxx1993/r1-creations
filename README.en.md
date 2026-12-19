@@ -2,9 +2,17 @@
 
 [Deutsch](README.md) · English
 
-A pocket dictation device for the Rabbit R1. Hold the side button, talk, let go. The recording is transcribed in the
-cloud and an AI tidies it up (notes), or you keep the speakers apart (conversations). You get clean text you can copy
-or read later. Audio never leaves the R1.
+**The R1 add-on for diktat.** diktat is a small dictation toolkit: you speak, an AI tidies the text, and you use it
+wherever you write. The R1 creation is the pocket recorder for it: hold the side button, talk, let go. The text lands
+in the same account as everything else, so you copy or edit it later on your phone or computer.
+
+| Part | What it does |
+| --- | --- |
+| [diktat for Android](https://github.com/Luxx1993/unisono-diktat) | Dictate into any app (floating button, voice input for your keyboard). English UI. |
+| [Unisono Web](https://unisono-app-seven.vercel.app/) | Account, key vault, history, transcripts, glossary and styles in the browser. German UI. |
+| **diktat r1** (this) | Record on the go: notes and meetings, text goes to the account, audio stays on the R1. |
+
+It also works on its own: type your keys on the R1 and the text stays on the device.
 
 ![English install QR](en/qr.png)
 
@@ -35,6 +43,15 @@ chunks on the device. While one recording is processed you can already start the
 Styles: Clean up, Verbatim, Email, Chat, Memo, or Raw text. The spoken language is detected automatically; you can fix it
 in Settings › Language.
 
+## How the pieces connect
+
+- Sign in once on the R1 with your Unisono account (Settings › Connect account, then the sync password). The R1 gets
+  your keys from the account's encrypted vault, plus your glossary, replacements, styles and provider choice.
+- Notes go to the account's dictation history, long recordings to its transcripts. Both show up in Unisono Web, ready
+  to copy or edit. The diktat Android app gets them through its history sync, which is in testing right now
+  (current test build), as is the "from R1" label in Unisono.
+- A word you add to the glossary in Unisono is used by the R1 the next time it syncs.
+
 ## Providers and keys
 
 You bring your own API keys. The creation calls the providers directly from the R1; there is no server in between.
@@ -47,10 +64,9 @@ Only providers a browser can reach directly (CORS) are listed. Local servers suc
 
 How the keys get onto the R1:
 
-1. **Type them:** Settings › Type a key. The R1 shows its keyboard. One ElevenLabs key and one Anthropic key are enough to start.
-2. **Unisono account:** if you use the Unisono web app, Settings › Connect account (email and password), then the sync
-   password. The R1 unlocks the keys from the account's encrypted key vault and also gets your glossary, replacements,
-   styles and provider choice. Notes and conversations are then saved as text in the account.
+1. **From your account (recommended):** set up your keys once in Unisono Web, then sign in on the R1 (see above).
+2. **Type them:** Settings › Type a key, on the R1 keyboard. One ElevenLabs key and one Anthropic key are enough to
+   start. Without an account the text stays on the R1.
 
 Keys are stored in the R1's encrypted storage (`creationStorage.secure`). They are never in the code, the repository or
 the install QR, and the screen never shows them.
