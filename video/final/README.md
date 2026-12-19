@@ -7,17 +7,20 @@ und Ton.
   (100 BPM, ein Takt = 2,4 s), so fallen Musikwechsel auf Schnitte.
 - `compose.html`: ein Bild pro `render(t)`. Ebenen: Anbieter-Laufband, 3D-Clips, R1-Nahaufnahmen, Android-Clip,
   Browserfenster mit Unisono Web, darüber Titel, Bildtext (Wort für Wort eingeblendet) und Bedien-Hinweis unten links.
-- `music.py`: Musik und Effekte, nur mit numpy synthetisiert (keine Samples, keine Lizenzfragen). F-Dur, ruhiger
-  elektronischer Bett-Track; Beat ab 4,8 s, Hi-Hats ab 24 s, Melodie ab 36 s (Handy und Web), Pause und Anstieg über
-  Schlüssel und Theme, Schlussakkord auf der Endkarte. Effekte: Klick bei Tastendruck, Ticks beim Scrollrad, Ping
-  wenn eine Notiz ankommt, Rauschen bei Übergängen.
+- `music.py`: Musik und Effekte. Die Noten stehen im Code (MIDI mit mido), gespielt von FluidSynth mit der
+  MuseScore-General-SoundFont (gesampelter Flügel, E-Piano, Streicher, E-Bass, Schlagzeug; MIT-Lizenz), gemischt mit
+  pedalboard (EQ, Kompressor, Hall, Ducking unter der Bassdrum, Limiter). Keine Glocken. F-Dur, 100 BPM: Klavier-Intro,
+  Groove ab 4,8 s, E-Piano ab 14,4 s, Claps und Streicher ab 24 s, Klavier-Melodie ab 36 s (Handy und Web), ruhiger Teil
+  über den Schlüsseln, Anstieg über dem Theme, Schlussakkord auf der Endkarte (60 s). Effekte (numpy): Klick bei
+  Tastendruck, Ticks beim Scrollrad, zwei weiche „Pops“, wenn eine Notiz ankommt, Rauschen bei Übergängen.
 - `prep.py`: macht aus den Clips JPG-Bilder (30 fps) und stellt den Einstellungs-Screen frei (für das Laufband).
 - `render.mjs`: rendert alle Bilder in Chromium (4 Seiten parallel), mischt Musik und Effekte mit einer festen,
-  gemessenen Verstärkung (Ziel -14 LUFS, Spitzen mindestens 3 dB unter Vollaussteuerung; ergibt -15 LUFS, -2,3 dBTP)
+  gemessenen Verstärkung (Ziel -14 LUFS, Spitzen mindestens 3 dB unter Vollaussteuerung; ergibt -15,8 LUFS, -3,0 dBTP)
   und schreibt `out/diktat-r1.mp4`.
 
 ```bash
 cd video/final
+sudo apt install fluidsynth musescore-general-soundfont && pip install mido pedalboard   # für music.py
 mkdir -p fonts && cp /pfad/zu/unisono-diktat/app/src/main/res/font/{manrope_medium,manrope_semibold,manrope_bold,ibm_plex_mono_regular}.ttf fonts/
 # vorher: video/3d (intro, stills, theme, end), video/web (capture.mjs), video/android (anim.mjs)
 python3 prep.py --web ../web/out --android ../android/out
