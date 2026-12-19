@@ -62,6 +62,7 @@ canvas#levels { width: 196px; height: 40px; display: block; margin: 6px 0; }
 /* QR-Overlay */
 #scan { position: fixed; inset: 0; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 5; }
 #scan.vis { display: flex; }
+.cam { margin-top: 6px; }
 #scan video { width: 220px; height: 165px; object-fit: cover; border-radius: var(--radius-md); background: #111; }
 #scanMsg { color: var(--text-secondary); font-size: 12px; margin-top: 8px; text-align: center; padding: 0 12px; }
 #ver { color: var(--text-tertiary); font-size: 10px; text-align: right; margin-top: 8px; }
@@ -91,9 +92,15 @@ canvas#levels { width: 196px; height: 40px; display: block; margin: 6px 0; }
   <!-- 2. Kamera und QR -->
   <div class="card">
     <div class="label">Kamera und QR</div>
-    <div class="hint">Einen beliebigen QR-Code vor die Kamera halten, z. B. den Install-Code einer Creation.</div>
+    <div class="hint">Die Schritte der Reihe nach antippen. Stürzt die Creation ab: neu öffnen, oben steht dann, bei welchem Schritt.
+      Für 4 und 5 einen QR-Code vor die Kamera halten (z. B. den Install-Code einer Creation).</div>
+    <div id="crashRow"></div>
     <div id="qrRows"></div>
-    <button class="secondary" id="qrBtn">QR scannen</button>
+    <button class="secondary cam" data-step="1">1 · Kameras auflisten</button>
+    <button class="secondary cam" data-step="2">2 · Kamera an, ohne Bild (3 s)</button>
+    <button class="secondary cam" data-step="3">3 · Kamera mit Bild (5 s)</button>
+    <button class="secondary cam" data-step="4">4 · QR lesen mit jsQR</button>
+    <button class="secondary cam" data-step="5">5 · QR lesen mit BarcodeDetector</button>
   </div>
 
   <!-- 3. Netz -->
@@ -127,7 +134,7 @@ canvas#levels { width: 196px; height: 40px; display: block; margin: 6px 0; }
 
 <script>
 'use strict';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 const IS_R1 = typeof PluginMessageHandler !== 'undefined';
 const CHUNK_MS = 10000;          // MediaRecorder liefert alle 10 s ein Stück
 const BEAT_MS = 2000;            // Herzschlag: läuft JavaScript noch?
@@ -458,43 +465,100 @@ async function renderHistory() {
   if (!R.on && list[0] && !list[0].ended && $('verdict').textContent === '–') showResult(list[0]);
 }
 
-// ───────────── Kamera und QR ─────────────
-const Q = { stream: null, timer: 0, t0: 0, detector: null, via: '' };
-async function openScan() {
+// ───────────── Kamera und QR: Diagnose in Schritten ─────────────
+// 0.1.0 stürzte beim Scannen ab. Jeder Schritt schreibt vorher eine Notiz in localStorage (synchron, übersteht den Absturz);
+// beim nächsten Öffnen steht oben, welcher Schritt nicht fertig wurde.
+const CRUMB = 'diktat_r1_test_cam';
+const Q = { stream: null, timer: 0, t0: 0, via: '', step: 0, log: [] };
+const crumb = (step, state, info) => { try { localStorage.setItem(CRUMB, JSON.stringify({ step, state, info: info || '', at: Date.now() })); } catch (e) {} };
+function camLog(k, v, ok) { Q.log.push([k, v, ok]); rows('qrRows', Q.log.slice(-8)); }
+function showCrash() {
+  let c = null; try { c = JSON.parse(localStorage.getItem(CRUMB) || 'null'); } catch (e) {}
+  if (c && c.state === 'läuft') document.querySelector('#ruler span').textContent = '⚠ Absturz bei Kamera-Schritt ' + c.step;
+  if (c && c.state === 'läuft') rows('crashRow', [['Absturz bei Schritt ' + c.step, fmtTime(c.at) + (c.info ? ' · ' + c.info : ''), false]]);
+  else if (c) rows('crashRow', [['Letzter Schritt ' + c.step, c.state + (c.info ? ' · ' + c.info : ''), c.state === 'fertig']]);
+}
+async function camStep(n) {
+  if (Q.stream) closeScan();
+  Q.step = n; crumb(n, 'läuft');
+  try {
+    if (n === 1) await stepList();
+    if (n === 2) await stepNoPreview();
+    if (n === 3) await stepPreview();
+    if (n === 4 || n === 5) { await stepScan(n === 5); return; }   // crumb wird beim Lesen/Schließen gesetzt
+    crumb(n, 'fertig');
+  } catch (e) { crumb(n, 'Fehler', e.name + ': ' + e.message); camLog('Schritt ' + n, (e.name || 'Fehler') + ' ' + (e.message || ''), false); closeScan(); }
+}
+async function stepList() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return camLog('Kameras', 'API fehlt', false);
+  const d = await navigator.mediaDevices.enumerateDevices();
+  const cams = d.filter((x) => x.kind === 'videoinput');
+  camLog('Kameras', cams.length + (cams.length ? ' (' + cams.map((c) => c.label || 'ohne Namen').join(', ').slice(0, 40) + ')' : ''), cams.length > 0);
+}
+const camInfo = (st) => { const t = st.getVideoTracks()[0]; const g = t && t.getSettings ? t.getSettings() : {}; return (g.width || '?') + '×' + (g.height || '?') + (g.facingMode ? ' ' + g.facingMode : '') + (g.frameRate ? ' ' + Math.round(g.frameRate) + ' fps' : ''); };
+async function stepNoPreview() {
+  const st = await navigator.mediaDevices.getUserMedia({ video: true });
+  crumb(2, 'läuft', 'Kamera offen ' + camInfo(st));
+  await new Promise((r) => setTimeout(r, 3000));
+  st.getTracks().forEach((t) => t.stop());
+  camLog('Kamera ohne Bild', 'ok, ' + camInfo(st), true);
+}
+async function openPreview() {
   $('scan').classList.add('vis'); $('scanMsg').textContent = 'Kamera startet …';
-  try {
-    Q.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } } });
-  } catch (e) { $('scanMsg').textContent = 'Kamera: ' + (e.name || 'Fehler'); qrResult(false, 'Kamera: ' + (e.name || 'Fehler')); return; }
+  // klein anfragen: 320×240 reicht für einen QR-Code und schont Speicher und CPU
+  Q.stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15 } } });
+  crumb(Q.step, 'läuft', 'Vorschau ' + camInfo(Q.stream));
   const v = $('video'); v.srcObject = Q.stream; await v.play().catch(() => {});
-  Q.detector = null; Q.via = 'jsQR';
-  try {
-    if ('BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats()).includes('qr_code')) { Q.detector = new BarcodeDetector({ formats: ['qr_code'] }); Q.via = 'BarcodeDetector'; }
-  } catch (e) {}
-  if (!Q.detector && !window.jsQR) await loadScript('jsqr-1.4.0.js');
-  $('scanMsg').textContent = 'Suche QR-Code … (' + Q.via + ')';
-  Q.t0 = Date.now();
-  const cv = document.createElement('canvas'); const g = cv.getContext('2d');
-  const scan = async () => {
+  return v;
+}
+async function stepPreview() {
+  const v = await openPreview();
+  $('scanMsg').textContent = 'Vorschau läuft (5 s) …';
+  await new Promise((r) => setTimeout(r, 5000));
+  const info = camInfo(Q.stream) + ', Bild ' + v.videoWidth + '×' + v.videoHeight;
+  closeScan(); camLog('Kamera mit Bild', 'ok, ' + info, v.videoWidth > 0);
+}
+// Ein Einzelbild alle 500 ms in ein kleines Canvas; erkannt wird auf dem Canvas, nicht auf dem Video.
+async function stepScan(useDetector) {
+  let det = null;
+  if (useDetector) {
+    if (!('BarcodeDetector' in window)) return camLog('BarcodeDetector', 'fehlt', false), crumb(5, 'fertig', 'fehlt');
+    crumb(5, 'läuft', 'getSupportedFormats');
+    const f = await BarcodeDetector.getSupportedFormats();
+    camLog('Formate', f.join(', ').slice(0, 40) || 'keine', f.includes('qr_code'));
+    if (!f.includes('qr_code')) return crumb(5, 'fertig', 'kein qr_code');
+    det = new BarcodeDetector({ formats: ['qr_code'] });
+  } else if (!window.jsQR) { crumb(4, 'läuft', 'jsQR laden'); await loadScript('jsqr-1.4.0.js'); if (!window.jsQR) throw new Error('jsQR nicht geladen'); }
+  Q.via = useDetector ? 'BarcodeDetector' : 'jsQR';
+  const v = await openPreview();
+  const cv = document.createElement('canvas'); const g = cv.getContext('2d', { willReadFrequently: true });
+  Q.t0 = Date.now(); let frames = 0;
+  const tick = async () => {
     if (!Q.stream) return;
+    if (Date.now() - Q.t0 > 30000) { closeScan(); crumb(Q.step, 'fertig', 'kein Code in 30 s'); return camLog(Q.via, 'kein Code in 30 s (' + frames + ' Bilder)', false); }
     let text = null;
-    try {
-      if (Q.detector) { const r = await Q.detector.detect(v); if (r.length) text = r[0].rawValue; }
-      else if (window.jsQR && v.videoWidth) {
-        const w = 400, h = Math.round(400 * v.videoHeight / v.videoWidth); cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h);
-        const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (r) text = r.data;
-      }
-    } catch (e) { $('scanMsg').textContent = 'Fehler: ' + e.name; }
-    if (text) { const secs = ((Date.now() - Q.t0) / 1000).toFixed(1); closeScan(); qrResult(true, text, secs); return; }
-    Q.timer = setTimeout(scan, 250);
+    if (v.videoWidth) {
+      const w = Math.min(320, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
+      cv.width = w; cv.height = h; g.drawImage(v, 0, 0, w, h); frames++;
+      if (frames === 1) crumb(Q.step, 'läuft', 'erstes Bild ' + w + '×' + h);
+      if (det) { const r = await det.detect(cv); if (r.length) text = r[0].rawValue; }
+      else { const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' }); if (r) text = r.data; }
+      if (frames === 1) crumb(Q.step, 'läuft', 'erste Erkennung durch');
+    }
+    $('scanMsg').textContent = 'Suche QR-Code … (' + Q.via + ', ' + frames + ' Bilder)';
+    if (text) { const secs = ((Date.now() - Q.t0) / 1000).toFixed(1); closeScan(); crumb(Q.step, 'fertig', 'gelesen'); return qrResult(text, secs); }
+    Q.timer = setTimeout(() => tick().catch((e) => { closeScan(); crumb(Q.step, 'Fehler', e.name + ': ' + e.message); camLog(Q.via, e.name + ' ' + e.message, false); }), 500);
   };
-  scan();
+  tick();
 }
 function loadScript(src) { return new Promise((res) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = res; document.head.appendChild(s); }); }
 function closeScan() {
-  clearTimeout(Q.timer); if (Q.stream) Q.stream.getTracks().forEach((t) => t.stop()); Q.stream = null; $('scan').classList.remove('vis');
+  clearTimeout(Q.timer); if (Q.stream) Q.stream.getTracks().forEach((t) => t.stop()); Q.stream = null; $('video').srcObject = null; $('scan').classList.remove('vis');
+  if (Q.step && (Q.step === 4 || Q.step === 5)) { try { const c = JSON.parse(localStorage.getItem(CRUMB) || 'null'); if (c && c.state === 'läuft') crumb(Q.step, 'fertig', 'geschlossen'); } catch (e) {} }
 }
-function qrResult(ok, text, secs) {
-  rows('qrRows', ok ? [['Gelesen', 'ja (' + Q.via + ')', true], ['Dauer', secs + ' s'], ['Länge', text.length + ' Zeichen'], ['Anfang', text.slice(0, 40)]] : [['Gelesen', text, false]]);
+function qrResult(text, secs) {
+  camLog('Gelesen (' + Q.via + ')', secs + ' s, ' + text.length + ' Zeichen', true);
+  camLog('Anfang', text.slice(0, 40));
 }
 
 // ───────────── Netz ─────────────
@@ -564,7 +628,7 @@ window.addEventListener('offline', () => logEvent('offline'));
 
 $('orb').addEventListener('click', toggle);
 $('play').addEventListener('click', playLast);
-$('qrBtn').addEventListener('click', openScan);
+document.querySelectorAll('.cam').forEach((b) => b.addEventListener('click', () => camStep(+b.dataset.step)));
 $('scanClose').addEventListener('click', closeScan);
 $('netBtn').addEventListener('click', testNet);
 
@@ -579,7 +643,9 @@ if (!IS_R1) {
 }
 
 $('ver').textContent = 'v' + APP_VERSION + (IS_R1 ? ' · R1' : ' · Browser');
-rows('qrRows', [['Gelesen', 'noch nicht getestet']]);
+rows('qrRows', [['Kamera', 'noch nicht getestet']]);
+showCrash();
+window.addEventListener('error', (e) => { if (Q.stream || Q.step) crumb(Q.step, 'Fehler', String(e.message).slice(0, 80)); });
 rows('netRows', [['Anbieter', 'noch nicht geprüft']]);
 testDevice();
 renderHistory();

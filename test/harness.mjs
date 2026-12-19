@@ -97,13 +97,27 @@ const y0 = await page.evaluate(() => document.getElementById('page').scrollTop);
 await fire('scrollDown');
 check(await page.evaluate((y) => document.getElementById('page').scrollTop > y, y0), 'wheel scrolls');
 
-// QR scan with the fake camera (jsQR in headless Chromium: no BarcodeDetector)
+// Camera diagnosis, step by step (jsQR in headless Chromium: no BarcodeDetector)
+const camRows = () => page.evaluate(() => document.getElementById('qrRows').textContent);
+const crumb = () => page.evaluate(() => JSON.parse(localStorage.getItem('diktat_r1_test_cam') || 'null'));
+await page.click('.cam[data-step="1"]'); await sleep(500);
+check(/Kameras1/.test(await camRows()), 'step 1: cameras listed', (await camRows()).slice(0, 60));
+await page.click('.cam[data-step="2"]'); await sleep(3800);
+check(/Kamera ohne Bildok/.test(await camRows()) && (await crumb()).state === 'fertig', 'step 2: camera on without preview', (await camRows()).slice(-50));
+await page.click('.cam[data-step="3"]'); await sleep(6000);
+check(/Kamera mit Bildok/.test(await camRows()), 'step 3: preview', (await camRows()).slice(-50));
 if (process.env.FAKE_VIDEO) {
-  await page.click('#qrBtn');
-  await page.waitForFunction(() => /Gelesen/.test(document.getElementById('qrRows').textContent) && /ja|Kamera/.test(document.getElementById('qrRows').textContent), null, { timeout: 15000 }).catch(() => {});
-  const qr = await page.evaluate(() => document.getElementById('qrRows').textContent);
-  check(/ja \(/.test(qr), 'QR read from camera', qr.slice(0, 80));
+  await page.click('.cam[data-step="4"]');
+  await page.waitForFunction(() => /Gelesen/.test(document.getElementById('qrRows').textContent), null, { timeout: 20000 }).catch(() => {});
+  check(/Gelesen \(jsQR\)/.test(await camRows()) && (await crumb()).info === 'gelesen', 'step 4: QR read with jsQR', (await camRows()).slice(-80));
 }
+await page.click('.cam[data-step="5"]'); await sleep(500);
+check(/BarcodeDetector/.test(await camRows()), 'step 5: BarcodeDetector reported', (await camRows()).slice(-40));
+// a crash in the middle of a step is shown after reopening
+await page.evaluate(() => localStorage.setItem('diktat_r1_test_cam', JSON.stringify({ step: 4, state: 'läuft', info: 'erstes Bild 320×240', at: Date.now() })));
+await page.reload(); await sleep(3500);
+check(/Absturz bei Schritt 4/.test(await page.evaluate(() => document.getElementById('crashRow').textContent)), 'crash breadcrumb shown after reopening');
+await page.screenshot({ path: path.join(SHOTS, 'camera-steps.png') });
 
 // Older sessions are pruned to the last 10
 await page.evaluate(async () => { for (let i = 0; i < 12; i++) await DB.put('sessions', { sid: 'x' + i, start: i, stop: i + 1, segs: [], beatGaps: [], events: [], markers: [], ended: true, chunks: 0, bytes: 0 }); await pruneSessions(10); });
