@@ -1,0 +1,25 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;800&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;width:1920px;height:1080px;background:transparent;font-family:Manrope,sans-serif}
+.title{position:absolute;left:0;right:0;top:64px;text-align:center;color:#f4f1ec;font-weight:800;font-size:76px;letter-spacing:-.01em}
+.end{position:absolute;left:1010px;top:150px;width:800px;color:#1f1c1a}
+.end h1{margin:0;font-size:96px;line-height:1;font-weight:800}
+.end p{margin:14px 0 34px;font-size:42px;font-weight:500}
+.end .row{display:flex;gap:40px;align-items:center}
+.end img{width:380px;height:380px;background:#fff;padding:14px;border-radius:22px;box-sizing:border-box}
+.end .how{font-size:30px;line-height:1.45;font-weight:500}
+.end .how b{font-weight:800}
+.credit{position:absolute;left:0;right:0;bottom:34px;text-align:center;font-size:22px;color:#6b645d;font-weight:500}
+</style></head><body>
+<div id="intro" class="title">Your R1, now a dictation device.</div>
+<div id="end" style="display:none">
+  <div class="end">
+    <h1>diktat r1</h1>
+    <p>Scan to install.</p>
+    <div class="row"><img src="../../en/qr.png" alt=""><div class="how"><b>Creations</b><br>→ add via QR code<br><br>github.com/Luxx1993<br>/r1-creations</div></div>
+  </div>
+  <div class="credit">R1 3D model: “Rabbit R1 | AI” by ItsKevin, CC BY 4.0</div>
+</div>
+<script>const m = new URLSearchParams(location.search).get('m'); if (m === 'end') { intro.style.display = 'none'; end.style.display = ''; }</script>
+</body></html>

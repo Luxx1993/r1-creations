@@ -1,0 +1,98 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;800&family=IBM+Plex+Mono&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;overflow:hidden;font-family:Manrope,sans-serif}
+canvas{display:block;position:absolute;inset:0}
+#ov{position:absolute;inset:0;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script></head>
+<body><div id="ov"></div><script type="module">
+// Renders the Rabbit R1 model ("Rabbit R1 | AI" by ItsKevin, CC BY 4.0) with a diktat r1 screenshot as its screen.
+// window.setup({background, screens}) loads the screens, window.pose({...}) poses the device and renders one frame (scenes in shots.mjs).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const P = new URLSearchParams(location.search);
+const W = +P.get('w') || 1920, H = +P.get('h') || 1080;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.9;
+const key = new THREE.DirectionalLight(0xffffff, 2.4); key.position.set(-3, 4, 5); scene.add(key);
+const rim = new THREE.DirectionalLight(0xffe2cc, 1.2); rim.position.set(4, 1, -3); scene.add(rim);
+const camera = new THREE.PerspectiveCamera(28, W / H, 1, 100000);
+
+const gltf = await new GLTFLoader().loadAsync('r1.glb');
+const model = gltf.scene; model.updateMatrixWorld(true);
+const parts = {};
+model.traverse((o) => { if (o.name && o.children.length && o.children[0].isMesh) parts[o.name] = o.children[0]; });
+
+// Screen plane in world space: normal (area-weighted), centre, in-plane axes
+const sm = parts.Screen, pos = sm.geometry.attributes.position, idx = sm.geometry.index;
+const V = (i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(sm.matrixWorld);
+const nrm = new THREE.Vector3();
+for (let i = 0; i < idx.count; i += 3) { const a = V(idx.getX(i)), b = V(idx.getX(i + 1)), c = V(idx.getX(i + 2)); nrm.add(b.sub(a).cross(c.sub(a))); }
+nrm.normalize();
+const camB = new THREE.Box3().setFromObject(parts.Camera).getCenter(new THREE.Vector3());
+const scrB = new THREE.Box3().setFromObject(sm).getCenter(new THREE.Vector3());
+// "up" on the device: the camera sits above the wheel on the right; use the direction from Volume (wheel) to Camera
+const wheel = new THREE.Box3().setFromObject(parts.Volume).getCenter(new THREE.Vector3());
+let up = camB.clone().sub(wheel); up.addScaledVector(nrm, -up.dot(nrm)).normalize();
+const right = new THREE.Vector3().crossVectors(up, nrm).normalize();
+// Rotate the model so that right→+X, up→+Y, normal→+Z
+const basis = new THREE.Matrix4().makeBasis(right, up, nrm);
+const q = new THREE.Quaternion().setFromRotationMatrix(basis).invert();
+const pivot = new THREE.Group(); const inner = new THREE.Group();
+inner.add(model); inner.quaternion.copy(q); pivot.add(inner); scene.add(pivot);
+pivot.updateMatrixWorld(true);
+const box = new THREE.Box3().setFromObject(inner); const ctr = box.getCenter(new THREE.Vector3());
+inner.position.sub(ctr); pivot.updateMatrixWorld(true);
+const size = new THREE.Box3().setFromObject(inner).getSize(new THREE.Vector3());
+
+// Planar UVs for the screen in the new frame, and its extent
+inner.updateMatrixWorld(true);
+const toLocal = new THREE.Matrix4().copy(pivot.matrixWorld).invert().multiply(sm.matrixWorld);
+let mn = new THREE.Vector2(1e9, 1e9), mx = new THREE.Vector2(-1e9, -1e9); const pts = [];
+for (let i = 0; i < pos.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(toLocal); pts.push(v); mn.min(new THREE.Vector2(v.x, v.y)); mx.max(new THREE.Vector2(v.x, v.y)); }
+const uv = new Float32Array(pos.count * 2);
+pts.forEach((v, i) => { uv[i * 2] = (v.x - mn.x) / (mx.x - mn.x); uv[i * 2 + 1] = (v.y - mn.y) / (mx.y - mn.y); });
+sm.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+const scrW = mx.x - mn.x, scrH = mx.y - mn.y;
+window.info = { scrW, scrH, size: size.toArray(), scrCenter: [(mn.x + mx.x) / 2, (mn.y + mx.y) / 2] };
+
+// Screen texture: black glass with the 240x282 screenshot inset (margin = bezel)
+const cv = document.createElement('canvas'); cv.width = 1024; cv.height = Math.round(1024 * scrH / scrW);
+const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+const glass = new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.0, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05 });
+glass.toneMapped = false; // keep the app colours true (white stays white)
+sm.material = glass;
+const imgs = []; let shown = -1, inset = 0.06;
+function drawScreen(i) {
+  if (i === shown) return; shown = i; const img = imgs[i];
+  const g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  const m = inset * cv.width, aw = cv.width - 2 * m, ah = cv.height - 2 * m;
+  const s = Math.min(aw / 240, ah / 282), w = 240 * s, h = 282 * s;
+  g.imageSmoothingQuality = 'high'; g.drawImage(img, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+  tex.needsUpdate = true;
+}
+// Side button: move it inwards along the device's "right" axis, expressed in the button's parent frame
+const btn = parts[P.get('btn') || 'VoiceButton']; const btnHome = btn.position.clone();
+const qp = new THREE.Quaternion(), sp = new THREE.Vector3(); btn.parent.matrixWorld.decompose(new THREE.Vector3(), qp, sp);
+inner.updateMatrixWorld(true); btn.parent.matrixWorld.decompose(new THREE.Vector3(), qp, sp);
+const btnDir = new THREE.Vector3(1, 0, 0).applyQuaternion(qp.clone().invert()).divideScalar(sp.x);
+window.debug = (name, color) => { parts[name].material = new THREE.MeshBasicMaterial({ color }); };
+let bg = '#1f1c1a';
+window.setup = async ({ background, screens }) => { bg = background; scene.background = new THREE.Color(bg); for (const src of screens) { const im = new Image(); im.src = src; await im.decode(); imgs.push(im); } drawScreen(0); };
+window.pose = ({ ry = 0, rx = 0, rz = 0, x = 0, y = 0, dist = 3, press = 0, tx = 0, ty = 0, fov = 28, screen = 0 }) => {
+  drawScreen(screen);
+  pivot.rotation.set(rx, ry, rz); pivot.position.set(x * size.x, y * size.y, 0);
+  btn.position.copy(btnHome).addScaledVector(btnDir, -press * 7);
+  camera.fov = fov; camera.updateProjectionMatrix();
+  camera.position.set(tx * size.x, ty * size.y, dist * Math.max(size.x, size.y)); camera.lookAt(tx * size.x, ty * size.y, 0);
+  renderer.render(scene, camera);
+};
+window.ready = true;
+</script></body></html>
